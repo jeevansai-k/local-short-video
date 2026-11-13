@@ -73,6 +73,16 @@ then double-click **`start.bat`**. It creates a virtual environment, installs de
 ./start.sh
 ```
 
+**Want everything at once?** One script installs every library ReelForge can use — core, the
+local voice/caption engines, test tools and UI packages — then checks FFmpeg, Ollama and your GPU:
+
+```bat
+install_all.bat                      :: Windows   (Linux/macOS: ./install_all.sh)
+```
+
+Add `--gpu` to run Kokoro on CUDA, `--install-system` to let it install FFmpeg/Ollama, or
+`--comfyui C:\AI\ComfyUI` to set up ComfyUI + ComfyUI-GGUF with CUDA PyTorch. It never downloads models.
+
 No Node.js needed — the web UI ships prebuilt. Check your setup any time:
 
 ```bash

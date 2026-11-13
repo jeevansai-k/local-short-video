@@ -1,0 +1,9 @@
+# Every Python library ReelForge can use, in one file.
+#   core      - web server, worker, pipeline, FFmpeg control, GPU monitoring
+#   optional  - local engines: Kokoro (ONNX) + Piper voices, faster-whisper captions
+#   dev       - tests and linting
+# Install with:  python scripts/install_all.py   (or: pip install -r requirements-all.txt)
+-r requirements.txt
+-r requirements-optional.txt
+pytest>=8
+ruff>=0.5

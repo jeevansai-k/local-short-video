@@ -44,6 +44,14 @@ MP4. Follow [MOCK_MODE.md](MOCK_MODE.md) to try every feature in about 10 minute
 
 ## 4. Optional packages for real local models
 
+**All-in-one:** `install_all.bat` installs every Python library (core + Kokoro + Piper + faster-whisper + test
+tools), the UI's npm packages if Node.js is present, and checks FFmpeg, Ollama and the NVIDIA driver.
+Options: `--gpu` (onnxruntime-gpu), `--install-system` (winget FFmpeg/Ollama), `--comfyui C:\AI\ComfyUI`
+(clone ComfyUI + ComfyUI-Manager + ComfyUI-GGUF and install CUDA PyTorch in its own venv;
+`--torch-index` changes the CUDA build). It never downloads models.
+
+Or only the optional engines:
+
 ```bat
 install_optional.bat
 ```

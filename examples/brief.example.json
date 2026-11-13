@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "title": "The Last Train",
+  "input_mode": "idea",
+  "idea": "A commuter falls asleep on the last train home and wakes up alone. Every station announcement says the name of someone he lost.",
+  "story_type": "horror",
+  "language": "en",
+  "tone": "eerie, suspenseful, slow-burning dread",
+  "target_duration_s": 45,
+  "voice": {
+    "voice_id": "am_michael",
+    "speed": 0.95
+  },
+  "visual_style": "cinematic dark horror film still, moody low-key lighting, film grain, desaturated teal shadows",
+  "aspect_ratio": "9:16",
+  "motion_mode": "ai_selected",
+  "captions": {
+    "enabled": true,
+    "style": "horror",
+    "highlight_words": true,
+    "uppercase": false,
+    "position": "lower_third",
+    "max_words": 4,
+    "font": null,
+    "font_size": null
+  },
+  "music": {
+    "enabled": true,
+    "track": "builtin:dark_drone",
+    "volume_db": -22,
+    "ducking": true,
+    "fade_in_s": 1.0,
+    "fade_out_s": 2.0
+  },
+  "quality_profile": "safe",
+  "auto_approve": false,
+  "fit_to_duration": false,
+  "scene_gap_s": 0.25,
+  "seed": 1234,
+  "notes": "Series episode 1"
+}

@@ -1,0 +1,242 @@
+{
+  "$defs": {
+    "PublishMeta": {
+      "properties": {
+        "title": {
+          "default": "",
+          "maxLength": 160,
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "maxLength": 3000,
+          "title": "Description",
+          "type": "string"
+        },
+        "hashtags": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Hashtags",
+          "type": "array"
+        },
+        "thumbnail_text": {
+          "default": "",
+          "maxLength": 80,
+          "title": "Thumbnail Text",
+          "type": "string"
+        },
+        "thumbnail_scene": {
+          "anyOf": [
+            {
+              "pattern": "^s\\d{2,3}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scene whose keyframe is used for the thumbnail.",
+          "title": "Thumbnail Scene"
+        }
+      },
+      "title": "PublishMeta",
+      "type": "object"
+    },
+    "Scene": {
+      "properties": {
+        "id": {
+          "pattern": "^s\\d{2,3}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "narration": {
+          "maxLength": 1500,
+          "minLength": 1,
+          "title": "Narration",
+          "type": "string"
+        },
+        "caption_text": {
+          "anyOf": [
+            {
+              "maxLength": 1500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Caption override; defaults to narration.",
+          "title": "Caption Text"
+        },
+        "on_screen_text": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "On Screen Text"
+        },
+        "image_prompt": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Image Prompt",
+          "type": "string"
+        },
+        "negative_prompt": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Negative Prompt"
+        },
+        "motion_prompt": {
+          "default": "",
+          "maxLength": 1000,
+          "title": "Motion Prompt",
+          "type": "string"
+        },
+        "camera_move": {
+          "default": "zoom_in",
+          "enum": [
+            "zoom_in",
+            "zoom_out",
+            "pan_left",
+            "pan_right",
+            "pan_up",
+            "pan_down",
+            "static"
+          ],
+          "title": "Camera Move",
+          "type": "string"
+        },
+        "use_ai_motion": {
+          "default": false,
+          "title": "Use Ai Motion",
+          "type": "boolean"
+        },
+        "duration_hint_s": {
+          "anyOf": [
+            {
+              "maximum": 60,
+              "minimum": 0.5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Hint S"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seed"
+        }
+      },
+      "required": [
+        "id",
+        "narration",
+        "image_prompt"
+      ],
+      "title": "Scene",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "title": {
+      "default": "",
+      "maxLength": 160,
+      "title": "Title",
+      "type": "string"
+    },
+    "hook": {
+      "default": "",
+      "maxLength": 400,
+      "title": "Hook",
+      "type": "string"
+    },
+    "language": {
+      "default": "en",
+      "maxLength": 16,
+      "title": "Language",
+      "type": "string"
+    },
+    "visual_bible": {
+      "default": "",
+      "description": "Recurring character/setting description appended to image prompts for consistency.",
+      "maxLength": 1500,
+      "title": "Visual Bible",
+      "type": "string"
+    },
+    "scenes": {
+      "items": {
+        "$ref": "#/$defs/Scene"
+      },
+      "maxItems": 40,
+      "minItems": 1,
+      "title": "Scenes",
+      "type": "array"
+    },
+    "publish": {
+      "$ref": "#/$defs/PublishMeta"
+    },
+    "generated_by": {
+      "additionalProperties": true,
+      "title": "Generated By",
+      "type": "object"
+    },
+    "edited_by_user": {
+      "default": false,
+      "title": "Edited By User",
+      "type": "boolean"
+    },
+    "updated_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Updated At"
+    }
+  },
+  "required": [
+    "scenes"
+  ],
+  "title": "Script",
+  "type": "object"
+}

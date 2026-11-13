@@ -1,0 +1,489 @@
+{
+  "$defs": {
+    "AlignStageConfig": {
+      "properties": {
+        "backend": {
+          "default": "script",
+          "enum": [
+            "script",
+            "faster_whisper"
+          ],
+          "title": "Backend",
+          "type": "string"
+        },
+        "model_path": {
+          "default": "",
+          "description": "Folder of a faster-whisper (CTranslate2) model.",
+          "maxLength": 1000,
+          "title": "Model Path",
+          "type": "string"
+        },
+        "device": {
+          "default": "cpu",
+          "enum": [
+            "cpu",
+            "cuda"
+          ],
+          "title": "Device",
+          "type": "string"
+        },
+        "compute_type": {
+          "default": "int8",
+          "maxLength": 20,
+          "title": "Compute Type",
+          "type": "string"
+        }
+      },
+      "title": "AlignStageConfig",
+      "type": "object"
+    },
+    "ComfyUISettings": {
+      "properties": {
+        "url": {
+          "default": "http://127.0.0.1:8188",
+          "title": "Url",
+          "type": "string"
+        },
+        "managed": {
+          "default": false,
+          "description": "Let ReelForge start/stop ComfyUI with the command below.",
+          "title": "Managed",
+          "type": "boolean"
+        },
+        "command": {
+          "default": "",
+          "description": "e.g. python main.py --listen 127.0.0.1 --port 8188 --reserve-vram 0.8",
+          "maxLength": 2000,
+          "title": "Command",
+          "type": "string"
+        },
+        "cwd": {
+          "default": "",
+          "description": "ComfyUI folder (working directory for the command).",
+          "maxLength": 1000,
+          "title": "Cwd",
+          "type": "string"
+        },
+        "stop_after_use": {
+          "default": true,
+          "title": "Stop After Use",
+          "type": "boolean"
+        },
+        "start_timeout_s": {
+          "default": 240,
+          "maximum": 1800,
+          "minimum": 10,
+          "title": "Start Timeout S",
+          "type": "integer"
+        }
+      },
+      "title": "ComfyUISettings",
+      "type": "object"
+    },
+    "ImageStageConfig": {
+      "properties": {
+        "backend": {
+          "default": "mock",
+          "enum": [
+            "mock",
+            "comfyui"
+          ],
+          "title": "Backend",
+          "type": "string"
+        },
+        "template": {
+          "default": "flux_schnell_gguf_t2i",
+          "maxLength": 200,
+          "title": "Template",
+          "type": "string"
+        },
+        "models": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Template model slot \u2192 ComfyUI file name.",
+          "title": "Models",
+          "type": "object"
+        },
+        "steps": {
+          "anyOf": [
+            {
+              "maximum": 150,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Steps"
+        },
+        "cfg": {
+          "anyOf": [
+            {
+              "maximum": 30.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cfg"
+        },
+        "sampler": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sampler"
+        },
+        "scheduler": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scheduler"
+        },
+        "negative_prompt": {
+          "default": "",
+          "maxLength": 1000,
+          "title": "Negative Prompt",
+          "type": "string"
+        }
+      },
+      "title": "ImageStageConfig",
+      "type": "object"
+    },
+    "LLMStageConfig": {
+      "properties": {
+        "backend": {
+          "default": "mock",
+          "enum": [
+            "mock",
+            "ollama",
+            "openai_compat"
+          ],
+          "title": "Backend",
+          "type": "string"
+        },
+        "model": {
+          "default": "",
+          "description": "Ollama model tag (e.g. qwen3:4b) or server model id.",
+          "maxLength": 200,
+          "title": "Model",
+          "type": "string"
+        },
+        "num_ctx": {
+          "default": 4096,
+          "maximum": 32768,
+          "minimum": 1024,
+          "title": "Num Ctx",
+          "type": "integer"
+        },
+        "temperature": {
+          "default": 0.8,
+          "maximum": 2.0,
+          "minimum": 0.0,
+          "title": "Temperature",
+          "type": "number"
+        },
+        "max_tokens": {
+          "default": 2048,
+          "maximum": 8192,
+          "minimum": 256,
+          "title": "Max Tokens",
+          "type": "integer"
+        }
+      },
+      "title": "LLMStageConfig",
+      "type": "object"
+    },
+    "StageModels": {
+      "properties": {
+        "llm": {
+          "$ref": "#/$defs/LLMStageConfig"
+        },
+        "tts": {
+          "$ref": "#/$defs/TTSStageConfig"
+        },
+        "image": {
+          "$ref": "#/$defs/ImageStageConfig"
+        },
+        "video": {
+          "$ref": "#/$defs/VideoStageConfig"
+        },
+        "align": {
+          "$ref": "#/$defs/AlignStageConfig"
+        }
+      },
+      "title": "StageModels",
+      "type": "object"
+    },
+    "TTSStageConfig": {
+      "properties": {
+        "backend": {
+          "default": "mock",
+          "enum": [
+            "mock",
+            "kokoro_onnx",
+            "piper"
+          ],
+          "title": "Backend",
+          "type": "string"
+        },
+        "model_path": {
+          "default": "",
+          "description": "kokoro-v1.0.onnx or a Piper voice .onnx file.",
+          "maxLength": 1000,
+          "title": "Model Path",
+          "type": "string"
+        },
+        "voices_path": {
+          "default": "",
+          "description": "Kokoro voices-v1.0.bin file.",
+          "maxLength": 1000,
+          "title": "Voices Path",
+          "type": "string"
+        },
+        "default_voice": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Default Voice",
+          "type": "string"
+        },
+        "use_gpu": {
+          "default": false,
+          "title": "Use Gpu",
+          "type": "boolean"
+        },
+        "piper_binary": {
+          "default": "piper",
+          "maxLength": 1000,
+          "title": "Piper Binary",
+          "type": "string"
+        }
+      },
+      "title": "TTSStageConfig",
+      "type": "object"
+    },
+    "VideoStageConfig": {
+      "properties": {
+        "backend": {
+          "default": "none",
+          "enum": [
+            "none",
+            "mock",
+            "comfyui"
+          ],
+          "title": "Backend",
+          "type": "string"
+        },
+        "template": {
+          "default": "wan22_ti2v_5b_gguf_i2v",
+          "maxLength": 200,
+          "title": "Template",
+          "type": "string"
+        },
+        "models": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Models",
+          "type": "object"
+        },
+        "steps": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Steps"
+        },
+        "cfg": {
+          "anyOf": [
+            {
+              "maximum": 20.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cfg"
+        },
+        "fps": {
+          "default": 24,
+          "maximum": 30,
+          "minimum": 8,
+          "title": "Fps",
+          "type": "integer"
+        },
+        "max_ai_scenes": {
+          "default": 3,
+          "maximum": 40,
+          "minimum": 0,
+          "title": "Max Ai Scenes",
+          "type": "integer"
+        }
+      },
+      "title": "VideoStageConfig",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "mode": {
+      "default": "mock",
+      "enum": [
+        "mock",
+        "real"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "default_profile": {
+      "default": "safe",
+      "enum": [
+        "safe",
+        "balanced",
+        "quality"
+      ],
+      "title": "Default Profile",
+      "type": "string"
+    },
+    "vram_reserve_gb": {
+      "default": 0.8,
+      "maximum": 8.0,
+      "minimum": 0.0,
+      "title": "Vram Reserve Gb",
+      "type": "number"
+    },
+    "auto_degrade_on_oom": {
+      "default": true,
+      "title": "Auto Degrade On Oom",
+      "type": "boolean"
+    },
+    "require_heavy_confirmation": {
+      "default": true,
+      "title": "Require Heavy Confirmation",
+      "type": "boolean"
+    },
+    "free_other_engines": {
+      "default": true,
+      "title": "Free Other Engines",
+      "type": "boolean"
+    },
+    "allow_downloads": {
+      "default": false,
+      "title": "Allow Downloads",
+      "type": "boolean"
+    },
+    "allow_third_party_downloads": {
+      "default": false,
+      "title": "Allow Third Party Downloads",
+      "type": "boolean"
+    },
+    "ollama_url": {
+      "default": "http://127.0.0.1:11434",
+      "title": "Ollama Url",
+      "type": "string"
+    },
+    "openai_compat_url": {
+      "default": "http://127.0.0.1:1234/v1",
+      "title": "Openai Compat Url",
+      "type": "string"
+    },
+    "comfyui": {
+      "$ref": "#/$defs/ComfyUISettings"
+    },
+    "encoder": {
+      "default": "libx264",
+      "enum": [
+        "libx264",
+        "h264_nvenc"
+      ],
+      "title": "Encoder",
+      "type": "string"
+    },
+    "x264_preset": {
+      "default": "medium",
+      "enum": [
+        "ultrafast",
+        "superfast",
+        "veryfast",
+        "faster",
+        "fast",
+        "medium",
+        "slow"
+      ],
+      "title": "X264 Preset",
+      "type": "string"
+    },
+    "crf": {
+      "default": 20,
+      "maximum": 32,
+      "minimum": 14,
+      "title": "Crf",
+      "type": "integer"
+    },
+    "ffmpeg_threads": {
+      "default": 0,
+      "description": "0 = automatic (CPU cores - 2).",
+      "maximum": 64,
+      "minimum": 0,
+      "title": "Ffmpeg Threads",
+      "type": "integer"
+    },
+    "active_project": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Active Project"
+    },
+    "recycle_worker": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Recycle Worker"
+    },
+    "stage_models": {
+      "$ref": "#/$defs/StageModels"
+    }
+  },
+  "title": "AppSettings",
+  "type": "object"
+}

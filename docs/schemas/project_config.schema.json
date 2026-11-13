@@ -1,0 +1,123 @@
+{
+  "$defs": {
+    "BrandSettings": {
+      "properties": {
+        "logo_enabled": {
+          "default": false,
+          "title": "Logo Enabled",
+          "type": "boolean"
+        },
+        "logo_file": {
+          "default": "logo.png",
+          "maxLength": 120,
+          "title": "Logo File",
+          "type": "string"
+        },
+        "position": {
+          "default": "top_right",
+          "enum": [
+            "top_right",
+            "top_left",
+            "bottom_right",
+            "bottom_left"
+          ],
+          "title": "Position",
+          "type": "string"
+        },
+        "opacity": {
+          "default": 0.85,
+          "maximum": 1.0,
+          "minimum": 0.05,
+          "title": "Opacity",
+          "type": "number"
+        },
+        "scale": {
+          "default": 0.16,
+          "description": "Logo width as a fraction of the video width.",
+          "maximum": 0.5,
+          "minimum": 0.03,
+          "title": "Scale",
+          "type": "number"
+        }
+      },
+      "title": "BrandSettings",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "name": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "slug": {
+      "title": "Slug",
+      "type": "string"
+    },
+    "preset": {
+      "default": "custom",
+      "title": "Preset",
+      "type": "string"
+    },
+    "description": {
+      "default": "",
+      "maxLength": 1000,
+      "title": "Description",
+      "type": "string"
+    },
+    "defaults": {
+      "additionalProperties": true,
+      "description": "Default brief fields for new stories.",
+      "title": "Defaults",
+      "type": "object"
+    },
+    "stage_models": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Per-stage overrides of the global model selection (partial).",
+      "title": "Stage Models",
+      "type": "object"
+    },
+    "brand": {
+      "$ref": "#/$defs/BrandSettings"
+    },
+    "created_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Created At"
+    },
+    "updated_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Updated At"
+    }
+  },
+  "required": [
+    "name",
+    "slug"
+  ],
+  "title": "ProjectConfig",
+  "type": "object"
+}

@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "title": "The Last Train",
+  "hook": "I fell asleep on the last train home. When I woke up, every seat was empty.",
+  "language": "en",
+  "visual_bible": "Daniel: a tired man in his thirties, grey wool coat, loosened tie. The train: an old subway car with flickering fluorescent tubes and green vinyl seats.",
+  "scenes": [
+    {
+      "id": "s01",
+      "narration": "I fell asleep on the last train home. When I woke up, every seat was empty.",
+      "image_prompt": "Daniel, a tired man in his thirties in a grey wool coat, waking up alone in an old subway car with green vinyl seats and flickering fluorescent lights, night, cinematic dark horror film still, moody low-key lighting, film grain, desaturated teal shadows",
+      "motion_prompt": "fluorescent lights flicker, slight camera sway",
+      "camera_move": "zoom_in",
+      "use_ai_motion": true,
+      "on_screen_text": null
+    },
+    {
+      "id": "s02",
+      "narration": "The speakers crackled. Next stop: Emily Station. My sister's name.",
+      "image_prompt": "close-up of an old subway ceiling speaker with dust and rust, red emergency light glow, cinematic dark horror film still, moody low-key lighting, film grain, desaturated teal shadows",
+      "motion_prompt": "slow push-in on the speaker",
+      "camera_move": "pan_up",
+      "use_ai_motion": false
+    },
+    {
+      "id": "s03",
+      "narration": "Emily died eleven years ago. Nobody on this line could know her name.",
+      "image_prompt": "a faded family photograph of a smiling teenage girl taped to a train window, reflections of tunnel lights, cinematic dark horror film still, moody low-key lighting, film grain, desaturated teal shadows",
+      "motion_prompt": "tunnel lights sliding across the glass",
+      "camera_move": "zoom_out",
+      "use_ai_motion": false
+    },
+    {
+      "id": "s04",
+      "narration": "The doors opened onto a platform I had never seen. Her bicycle was leaning against the wall.",
+      "image_prompt": "an empty old subway platform lit by one buzzing lamp, a red girl's bicycle leaning against tiled wall, fog on the floor, cinematic dark horror film still, moody low-key lighting, film grain, desaturated teal shadows",
+      "motion_prompt": "fog drifting across the platform",
+      "camera_move": "pan_right",
+      "use_ai_motion": true
+    },
+    {
+      "id": "s05",
+      "narration": "I didn't get off. The doors closed, and the voice said the next name.",
+      "image_prompt": "subway doors closing in front of Daniel's frightened face reflected in the glass, grey wool coat, cinematic dark horror film still, moody low-key lighting, film grain, desaturated teal shadows",
+      "motion_prompt": "doors sliding shut",
+      "camera_move": "zoom_in",
+      "use_ai_motion": false
+    },
+    {
+      "id": "s06",
+      "narration": "Next stop: Daniel. That's my name.",
+      "image_prompt": "the subway route map on the wall where the final station label reads blank, a single bulb flickering above, cinematic dark horror film still, moody low-key lighting, film grain, desaturated teal shadows",
+      "motion_prompt": "light flicker",
+      "camera_move": "pan_left",
+      "use_ai_motion": false
+    },
+    {
+      "id": "s07",
+      "narration": "The train is slowing down now. And I can see someone waiting on the platform. Wearing my coat.",
+      "image_prompt": "view through a dirty train window of a figure in a grey wool coat standing on a dark platform, face hidden in shadow, cinematic dark horror film still, moody low-key lighting, film grain, desaturated teal shadows",
+      "motion_prompt": "platform approaching slowly",
+      "camera_move": "zoom_in",
+      "use_ai_motion": false
+    }
+  ],
+  "publish": {
+    "title": "The Last Train Knows Your Name",
+    "description": "He fell asleep on the last train home. Every station was named after someone he lost... and the last one is his. #horrorstory",
+    "hashtags": [
+      "#horror",
+      "#scarystories",
+      "#creepy",
+      "#horrorstory",
+      "#lasttrain",
+      "#shorts"
+    ],
+    "thumbnail_text": "NEXT STOP: YOU",
+    "thumbnail_scene": "s07"
+  },
+  "generated_by": {
+    "backend": "ollama",
+    "model": "qwen3:4b",
+    "attempts": 1
+  },
+  "edited_by_user": false
+}

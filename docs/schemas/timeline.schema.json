@@ -1,0 +1,160 @@
+{
+  "$defs": {
+    "TimelineScene": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "index": {
+          "title": "Index",
+          "type": "integer"
+        },
+        "start": {
+          "title": "Start",
+          "type": "number"
+        },
+        "end": {
+          "title": "End",
+          "type": "number"
+        },
+        "audio_file": {
+          "title": "Audio File",
+          "type": "string"
+        },
+        "audio_duration": {
+          "title": "Audio Duration",
+          "type": "number"
+        },
+        "gap_after": {
+          "title": "Gap After",
+          "type": "number"
+        },
+        "words": {
+          "items": {
+            "$ref": "#/$defs/WordTiming"
+          },
+          "title": "Words",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "index",
+        "start",
+        "end",
+        "audio_file",
+        "audio_duration",
+        "gap_after"
+      ],
+      "title": "TimelineScene",
+      "type": "object"
+    },
+    "WordTiming": {
+      "properties": {
+        "w": {
+          "title": "W",
+          "type": "string"
+        },
+        "start": {
+          "title": "Start",
+          "type": "number"
+        },
+        "end": {
+          "title": "End",
+          "type": "number"
+        }
+      },
+      "required": [
+        "w",
+        "start",
+        "end"
+      ],
+      "title": "WordTiming",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "total_duration": {
+      "title": "Total Duration",
+      "type": "number"
+    },
+    "width": {
+      "title": "Width",
+      "type": "integer"
+    },
+    "height": {
+      "title": "Height",
+      "type": "integer"
+    },
+    "fps": {
+      "default": 30,
+      "title": "Fps",
+      "type": "integer"
+    },
+    "narration_file": {
+      "default": "audio/narration.wav",
+      "title": "Narration File",
+      "type": "string"
+    },
+    "sample_rate": {
+      "default": 24000,
+      "title": "Sample Rate",
+      "type": "integer"
+    },
+    "target_duration": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Target Duration"
+    },
+    "deviation_pct": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Deviation Pct"
+    },
+    "word_timing_source": {
+      "default": "estimate",
+      "enum": [
+        "tts",
+        "estimate",
+        "whisper"
+      ],
+      "title": "Word Timing Source",
+      "type": "string"
+    },
+    "scenes": {
+      "items": {
+        "$ref": "#/$defs/TimelineScene"
+      },
+      "title": "Scenes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "total_duration",
+    "width",
+    "height",
+    "scenes"
+  ],
+  "title": "Timeline",
+  "type": "object"
+}

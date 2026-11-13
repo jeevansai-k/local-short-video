@@ -1,0 +1,445 @@
+{
+ "schema_version": 1,
+ "checked_at": "2026-11-13",
+ "entries": [
+  {
+   "id": "ollama-qwen3-4b",
+   "stage": "llm",
+   "title": "Qwen3 4B (Ollama)",
+   "recommended": true,
+   "description": "Best default script writer for 6 GB: fits fully on the GPU with an 8k context. Apache-2.0.",
+   "source": {
+    "type": "ollama",
+    "model": "qwen3:4b"
+   },
+   "size_bytes": 2497293444,
+   "license": "Apache-2.0",
+   "tier": "official",
+   "vram_gb": 3.2,
+   "ram_gb": 4,
+   "use": {
+    "stage": "llm",
+    "backend": "ollama",
+    "model": "qwen3:4b"
+   }
+  },
+  {
+   "id": "ollama-llama3.2-3b",
+   "stage": "llm",
+   "title": "Llama 3.2 3B (Ollama)",
+   "recommended": false,
+   "description": "Smallest good instruction model; fastest option.",
+   "source": {
+    "type": "ollama",
+    "model": "llama3.2:3b"
+   },
+   "size_bytes": 2019392628,
+   "license": "Llama 3.2 Community License",
+   "tier": "official",
+   "vram_gb": 2.8,
+   "ram_gb": 4,
+   "use": {
+    "stage": "llm",
+    "backend": "ollama",
+    "model": "llama3.2:3b"
+   }
+  },
+  {
+   "id": "ollama-qwen2.5-7b",
+   "stage": "llm",
+   "title": "Qwen2.5 7B (Ollama)",
+   "recommended": false,
+   "description": "Better writing quality; partly runs on the CPU on 6 GB (slower).",
+   "source": {
+    "type": "ollama",
+    "model": "qwen2.5:7b"
+   },
+   "size_bytes": 4683086845,
+   "license": "Apache-2.0",
+   "tier": "official",
+   "vram_gb": 5.6,
+   "ram_gb": 8,
+   "use": {
+    "stage": "llm",
+    "backend": "ollama",
+    "model": "qwen2.5:7b"
+   }
+  },
+  {
+   "id": "kokoro-onnx-model",
+   "stage": "tts",
+   "title": "Kokoro v1.0 ONNX model",
+   "recommended": true,
+   "description": "High-quality multilingual TTS (82M params). Runs on the CPU: 0 GB VRAM. Needs the voices file too.",
+   "source": {
+    "type": "url",
+    "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx",
+    "publisher": "thewh1teagle/kokoro-onnx"
+   },
+   "size_bytes": null,
+   "license": "Apache-2.0 (model), MIT (kokoro-onnx)",
+   "tier": "official",
+   "dest_hint": "tts/kokoro",
+   "companions": [
+    "kokoro-onnx-voices"
+   ],
+   "vram_gb": 0,
+   "ram_gb": 1
+  },
+  {
+   "id": "kokoro-onnx-voices",
+   "stage": "tts",
+   "title": "Kokoro v1.0 voices file",
+   "recommended": true,
+   "description": "All Kokoro voices (af_heart, am_michael, bf_emma, ...).",
+   "source": {
+    "type": "url",
+    "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin",
+    "publisher": "thewh1teagle/kokoro-onnx"
+   },
+   "size_bytes": null,
+   "license": "Apache-2.0",
+   "tier": "official",
+   "dest_hint": "tts/kokoro",
+   "vram_gb": 0,
+   "ram_gb": 0.2
+  },
+  {
+   "id": "piper-lessac-medium",
+   "stage": "tts",
+   "title": "Piper en_US lessac (medium)",
+   "recommended": false,
+   "description": "Very light CPU voice (63 MB). Download both the .onnx and .onnx.json.",
+   "source": {
+    "type": "hf",
+    "repo": "rhasspy/piper-voices",
+    "file": "en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+   },
+   "size_bytes": 63201294,
+   "license": "See voice MODEL_CARD",
+   "tier": "official",
+   "dest_hint": "tts/piper",
+   "companions": [
+    "piper-lessac-medium-json"
+   ],
+   "vram_gb": 0,
+   "ram_gb": 0.3
+  },
+  {
+   "id": "piper-lessac-medium-json",
+   "stage": "tts",
+   "title": "Piper en_US lessac config (.onnx.json)",
+   "recommended": false,
+   "description": "Config file required next to the Piper voice.",
+   "source": {
+    "type": "hf",
+    "repo": "rhasspy/piper-voices",
+    "file": "en/en_US/lessac/medium/en_US-lessac-medium.onnx.json"
+   },
+   "size_bytes": 4885,
+   "license": "See voice MODEL_CARD",
+   "tier": "official",
+   "dest_hint": "tts/piper",
+   "vram_gb": 0,
+   "ram_gb": 0
+  },
+  {
+   "id": "flux-schnell-q4ks",
+   "stage": "image",
+   "title": "FLUX.1 schnell GGUF Q4_K_S",
+   "recommended": true,
+   "description": "Best quality/VRAM balance for keyframes on 6 GB (4 steps). Needs ComfyUI-GGUF, the T5 + CLIP-L text encoders and the FLUX VAE.",
+   "source": {
+    "type": "hf",
+    "repo": "city96/FLUX.1-schnell-gguf",
+    "file": "flux1-schnell-Q4_K_S.gguf"
+   },
+   "size_bytes": 6783943712,
+   "license": "Apache-2.0",
+   "tier": "community",
+   "dest_hint": "comfyui:unet",
+   "companions": [
+    "t5-q4km-gguf",
+    "clip-l",
+    "flux-vae"
+   ],
+   "vram_gb": 6.5,
+   "ram_gb": 10
+  },
+  {
+   "id": "flux-schnell-q3ks",
+   "stage": "image",
+   "title": "FLUX.1 schnell GGUF Q3_K_S",
+   "recommended": false,
+   "description": "Smaller FLUX (5.2 GB) if Q4 runs out of memory.",
+   "source": {
+    "type": "hf",
+    "repo": "city96/FLUX.1-schnell-gguf",
+    "file": "flux1-schnell-Q3_K_S.gguf"
+   },
+   "size_bytes": 5212210208,
+   "license": "Apache-2.0",
+   "tier": "community",
+   "dest_hint": "comfyui:unet",
+   "companions": [
+    "t5-q4km-gguf",
+    "clip-l",
+    "flux-vae"
+   ],
+   "vram_gb": 5.5,
+   "ram_gb": 9
+  },
+  {
+   "id": "t5-q4km-gguf",
+   "stage": "image",
+   "title": "T5-XXL encoder GGUF Q4_K_M",
+   "recommended": true,
+   "description": "Text encoder for FLUX (smaller than fp8).",
+   "source": {
+    "type": "hf",
+    "repo": "city96/t5-v1_1-xxl-encoder-gguf",
+    "file": "t5-v1_1-xxl-encoder-Q4_K_M.gguf"
+   },
+   "size_bytes": 2896123072,
+   "license": "Apache-2.0",
+   "tier": "community",
+   "dest_hint": "comfyui:text_encoders",
+   "vram_gb": 3,
+   "ram_gb": 4
+  },
+  {
+   "id": "t5-fp8",
+   "stage": "image",
+   "title": "T5-XXL encoder fp8 (official ComfyUI)",
+   "recommended": false,
+   "description": "Official ComfyUI text encoder for FLUX (4.9 GB).",
+   "source": {
+    "type": "hf",
+    "repo": "comfyanonymous/flux_text_encoders",
+    "file": "t5xxl_fp8_e4m3fn.safetensors"
+   },
+   "size_bytes": 4893934904,
+   "license": "Apache-2.0",
+   "tier": "official",
+   "dest_hint": "comfyui:text_encoders",
+   "vram_gb": 5,
+   "ram_gb": 6
+  },
+  {
+   "id": "clip-l",
+   "stage": "image",
+   "title": "CLIP-L text encoder",
+   "recommended": true,
+   "description": "Second text encoder used by FLUX.",
+   "source": {
+    "type": "hf",
+    "repo": "comfyanonymous/flux_text_encoders",
+    "file": "clip_l.safetensors"
+   },
+   "size_bytes": 246144152,
+   "license": "MIT",
+   "tier": "official",
+   "dest_hint": "comfyui:text_encoders",
+   "vram_gb": 0.3,
+   "ram_gb": 0.5
+  },
+  {
+   "id": "flux-vae",
+   "stage": "image",
+   "title": "FLUX VAE (ae.safetensors)",
+   "recommended": true,
+   "description": "VAE for FLUX, from the official ComfyUI repackaging (not gated).",
+   "source": {
+    "type": "hf",
+    "repo": "Comfy-Org/Lumina_Image_2.0_Repackaged",
+    "file": "split_files/vae/ae.safetensors"
+   },
+   "size_bytes": null,
+   "license": "Apache-2.0",
+   "tier": "official",
+   "dest_hint": "comfyui:vae",
+   "vram_gb": 0.4,
+   "ram_gb": 0.5
+  },
+  {
+   "id": "sdxl-lightning-4step",
+   "stage": "image",
+   "title": "SDXL-Lightning 4-step checkpoint",
+   "recommended": false,
+   "description": "Fast all-in-one SDXL checkpoint (no custom nodes needed).",
+   "source": {
+    "type": "hf",
+    "repo": "ByteDance/SDXL-Lightning",
+    "file": "sdxl_lightning_4step.safetensors"
+   },
+   "size_bytes": 6938040682,
+   "license": "openrail++",
+   "tier": "official",
+   "dest_hint": "comfyui:checkpoints",
+   "vram_gb": 5.5,
+   "ram_gb": 8
+  },
+  {
+   "id": "sd15",
+   "stage": "image",
+   "title": "Stable Diffusion 1.5 (pruned, emaonly)",
+   "recommended": false,
+   "description": "Lightest option (runs comfortably on 4-6 GB); lower quality.",
+   "source": {
+    "type": "hf",
+    "repo": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+    "file": "v1-5-pruned-emaonly.safetensors"
+   },
+   "size_bytes": 4265146304,
+   "license": "CreativeML OpenRAIL-M",
+   "tier": "official",
+   "dest_hint": "comfyui:checkpoints",
+   "vram_gb": 3.5,
+   "ram_gb": 6
+  },
+  {
+   "id": "wan22-5b-q4km",
+   "stage": "video",
+   "title": "Wan 2.2 TI2V 5B GGUF Q4_K_M",
+   "recommended": true,
+   "description": "Image-to-video for 6 GB (slow: minutes per clip). Needs ComfyUI-GGUF, the Wan 2.2 VAE and a UMT5 encoder.",
+   "source": {
+    "type": "hf",
+    "repo": "QuantStack/Wan2.2-TI2V-5B-GGUF",
+    "file": "Wan2.2-TI2V-5B-Q4_K_M.gguf"
+   },
+   "size_bytes": 3433116000,
+   "license": "Apache-2.0",
+   "tier": "community",
+   "dest_hint": "comfyui:unet",
+   "companions": [
+    "wan22-vae",
+    "umt5-q4km-gguf"
+   ],
+   "vram_gb": 5.5,
+   "ram_gb": 9
+  },
+  {
+   "id": "wan22-5b-fp16",
+   "stage": "video",
+   "title": "Wan 2.2 TI2V 5B fp16 (official ComfyUI)",
+   "recommended": false,
+   "description": "Official file (10 GB); loaded with fp8 weights and offloading on 6 GB.",
+   "source": {
+    "type": "hf",
+    "repo": "Comfy-Org/Wan-2.2",
+    "file": "split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors"
+   },
+   "size_bytes": 9999658848,
+   "license": "Apache-2.0",
+   "tier": "official",
+   "dest_hint": "comfyui:diffusion_models",
+   "companions": [
+    "wan22-vae",
+    "umt5-fp8"
+   ],
+   "vram_gb": 7.5,
+   "ram_gb": 14
+  },
+  {
+   "id": "wan22-vae",
+   "stage": "video",
+   "title": "Wan 2.2 VAE",
+   "recommended": true,
+   "description": "Required by Wan 2.2 TI2V 5B (the Wan 2.1 VAE does not work with it).",
+   "source": {
+    "type": "hf",
+    "repo": "Comfy-Org/Wan-2.2",
+    "file": "split_files/vae/wan2.2_vae.safetensors"
+   },
+   "size_bytes": 1409400960,
+   "license": "Apache-2.0",
+   "tier": "official",
+   "dest_hint": "comfyui:vae",
+   "vram_gb": 1.5,
+   "ram_gb": 2
+  },
+  {
+   "id": "umt5-q4km-gguf",
+   "stage": "video",
+   "title": "UMT5-XXL encoder GGUF Q4_K_M",
+   "recommended": true,
+   "description": "Text encoder for Wan (small GGUF).",
+   "source": {
+    "type": "hf",
+    "repo": "city96/umt5-xxl-encoder-gguf",
+    "file": "umt5-xxl-encoder-Q4_K_M.gguf"
+   },
+   "size_bytes": null,
+   "license": "Apache-2.0",
+   "tier": "community",
+   "dest_hint": "comfyui:text_encoders",
+   "vram_gb": 3,
+   "ram_gb": 4
+  },
+  {
+   "id": "umt5-fp8",
+   "stage": "video",
+   "title": "UMT5-XXL encoder fp8 (official ComfyUI)",
+   "recommended": false,
+   "description": "Official Wan text encoder (6.7 GB).",
+   "source": {
+    "type": "hf",
+    "repo": "Comfy-Org/Wan-2.2",
+    "file": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+   },
+   "size_bytes": 6735906897,
+   "license": "Apache-2.0",
+   "tier": "official",
+   "dest_hint": "comfyui:text_encoders",
+   "vram_gb": 7,
+   "ram_gb": 8
+  },
+  {
+   "id": "faster-whisper-base",
+   "stage": "captions",
+   "title": "faster-whisper base (folder)",
+   "recommended": true,
+   "description": "Optional caption alignment on the CPU (download all 4 files into one folder).",
+   "source": {
+    "type": "hf_folder",
+    "repo": "Systran/faster-whisper-base",
+    "files": [
+     "config.json",
+     "model.bin",
+     "tokenizer.json",
+     "vocabulary.txt"
+    ]
+   },
+   "size_bytes": 149000000,
+   "license": "MIT",
+   "tier": "official",
+   "dest_hint": "whisper/faster-whisper-base",
+   "vram_gb": 0,
+   "ram_gb": 1
+  },
+  {
+   "id": "faster-whisper-small",
+   "stage": "captions",
+   "title": "faster-whisper small (folder)",
+   "recommended": false,
+   "description": "More accurate alignment, still fine on the CPU.",
+   "source": {
+    "type": "hf_folder",
+    "repo": "Systran/faster-whisper-small",
+    "files": [
+     "config.json",
+     "model.bin",
+     "tokenizer.json",
+     "vocabulary.txt"
+    ]
+   },
+   "size_bytes": 489000000,
+   "license": "MIT",
+   "tier": "official",
+   "dest_hint": "whisper/faster-whisper-small",
+   "vram_gb": 0,
+   "ram_gb": 1.5
+  }
+ ]
+}

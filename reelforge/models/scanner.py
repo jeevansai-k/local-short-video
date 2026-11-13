@@ -1,0 +1,291 @@
+"""Model folder registry and read-only scanner."""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from ..db import Database, dumps, loads
+from ..errors import NotFound, ValidationFailed
+from .compat import hardware_budget
+from .detectors import (
+    PICKLE_EXT,
+    WEIGHT_EXT,
+    detect_ct2_whisper,
+    detect_diffusers,
+    detect_gguf,
+    detect_ollama_store,
+    detect_onnx,
+    detect_pickle,
+    detect_safetensors,
+    detect_transformers,
+)
+
+log = logging.getLogger(__name__)
+
+SKIP_DIRS = {"node_modules", "__pycache__", ".git", "venv", ".venv", "site-packages", "$recycle.bin",
+             "system volume information", "windows", "program files", "program files (x86)", "appdata",
+             "custom_nodes", "input", "output", "temp", "user"}
+MAX_DEPTH = 8
+MAX_ENTRIES = 200_000
+TIME_BUDGET_S = 90.0
+
+
+class ScanStatus:
+    def __init__(self) -> None:
+        self.running = False
+        self.folder: str | None = None
+        self.files_seen = 0
+        self.models_found = 0
+        self.started_at: float | None = None
+        self.finished_at: float | None = None
+        self.message = ""
+        self.errors: list[str] = []
+
+    def to_dict(self) -> dict[str, Any]:
+        return dict(self.__dict__)
+
+
+class ModelScanner:
+    def __init__(self, db: Database, publish: Callable[[dict[str, Any]], None] | None = None) -> None:
+        self.db = db
+        self.publish = publish or (lambda m: None)
+        self.status = ScanStatus()
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------- folders
+    def folders(self) -> list[dict[str, Any]]:
+        rows = self.db.query("SELECT f.*, (SELECT COUNT(*) FROM models m WHERE m.folder_id=f.id) AS model_count "
+                             "FROM model_folders f ORDER BY builtin DESC, id")
+        for r in rows:
+            r["exists"] = Path(r["path"]).is_dir()
+        return rows
+
+    def add_folder(self, path: str, label: str = "", builtin: bool = False) -> dict[str, Any]:
+        raw = (path or "").strip().strip('"')
+        if not raw:
+            raise ValidationFailed("Enter a folder path.")
+        p = Path(os.path.expandvars(raw)).expanduser()
+        if not p.is_absolute():
+            raise ValidationFailed("Use a full (absolute) folder path, e.g. C:\\ComfyUI\\models or /home/me/models.")
+        if not p.is_dir():
+            raise ValidationFailed(f"Folder not found: {p}")
+        p = p.resolve()
+        if p == Path(p.anchor):
+            raise ValidationFailed("Scanning a whole drive is too slow. Pick the folder that contains your models.")
+        existing = self.db.query_one("SELECT * FROM model_folders WHERE path=?", (str(p),))
+        if existing:
+            return existing
+        self.db.execute("INSERT INTO model_folders(path, label, added_at, builtin) VALUES(?,?,?,?)",
+                        (str(p), label or p.name, time.time(), 1 if builtin else 0))
+        return self.db.query_one("SELECT * FROM model_folders WHERE path=?", (str(p),))  # type: ignore[return-value]
+
+    def remove_folder(self, folder_id: int) -> None:
+        row = self.db.query_one("SELECT * FROM model_folders WHERE id=?", (folder_id,))
+        if not row:
+            raise NotFound("Folder not found.")
+        self.db.execute("DELETE FROM models WHERE folder_id=?", (folder_id,))
+        self.db.execute("DELETE FROM model_folders WHERE id=?", (folder_id,))
+
+    def suggestions(self) -> list[dict[str, str]]:
+        home = Path.home()
+        cands: list[tuple[str, Path]] = []
+        if os.environ.get("OLLAMA_MODELS"):
+            cands.append(("Ollama models (OLLAMA_MODELS)", Path(os.environ["OLLAMA_MODELS"])))
+        cands.append(("Ollama models", home / ".ollama" / "models"))
+        if sys.platform.startswith("linux"):
+            cands.append(("Ollama models (service)", Path("/usr/share/ollama/.ollama/models")))
+        hf_home = Path(os.environ.get("HF_HOME", home / ".cache" / "huggingface"))
+        cands.append(("Hugging Face cache", hf_home / "hub"))
+        for base in [home, home / "Documents", home / "Desktop", Path("C:/"), Path("D:/")]:
+            for name in ("ComfyUI", "ComfyUI_windows_portable/ComfyUI", "comfyui"):
+                cands.append(("ComfyUI models", base / name / "models"))
+        cands.append(("LM Studio models", home / ".lmstudio" / "models"))
+        cands.append(("LM Studio models", home / ".cache" / "lm-studio" / "models"))
+        known = {r["path"] for r in self.db.query("SELECT path FROM model_folders")}
+        out, seen = [], set()
+        for label, p in cands:
+            try:
+                if p.is_dir():
+                    rp = str(p.resolve())
+                    if rp not in known and rp not in seen:
+                        seen.add(rp)
+                        out.append({"label": label, "path": rp})
+            except OSError:
+                continue
+        return out
+
+    # ---------------------------------------------------------------- scan
+    def scan(self, folder_ids: list[int] | None = None, reserve_gb: float = 0.8) -> dict[str, Any]:
+        if not self._lock.acquire(blocking=False):
+            raise ValidationFailed("A scan is already running.")
+        st = self.status = ScanStatus()
+        st.running = True
+        st.started_at = time.time()
+        try:
+            budget = hardware_budget(reserve_gb)
+            folders = [f for f in self.folders() if folder_ids is None or f["id"] in folder_ids]
+            for f in folders:
+                st.folder = f["path"]
+                self._emit()
+                if not Path(f["path"]).is_dir():
+                    st.errors.append(f"Folder missing: {f['path']}")
+                    continue
+                records = self._scan_folder(Path(f["path"]), budget, st)
+                with self.db.transaction():
+                    self.db.conn.execute("DELETE FROM models WHERE folder_id=?", (f["id"],))
+                    for rec in records:
+                        self.db.conn.execute(
+                            "INSERT OR REPLACE INTO models(id, folder_id, path, size, mtime, data, scanned_at) "
+                            "VALUES(?,?,?,?,?,?,?)",
+                            (rec["id"], f["id"], rec["path"], rec["size_bytes"], 0, dumps(rec), time.time()))
+                self.db.execute("UPDATE model_folders SET last_scan_at=? WHERE id=?", (time.time(), f["id"]))
+                st.models_found += len(records)
+            self._link_companions()
+            st.message = f"Found {st.models_found} models in {len(folders)} folder(s)."
+        finally:
+            st.running = False
+            st.finished_at = time.time()
+            self._lock.release()
+            self._emit()
+        return st.to_dict()
+
+    def _emit(self) -> None:
+        self.publish({"type": "scan", **self.status.to_dict()})
+
+    def _scan_folder(self, root: Path, budget: dict[str, Any], st: ScanStatus) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        deadline = time.monotonic() + TIME_BUDGET_S
+        stack: list[tuple[Path, int]] = [(root, 0)]
+        entries_seen = 0
+        while stack:
+            if time.monotonic() > deadline:
+                st.errors.append(f"Scan of {root} stopped after {int(TIME_BUDGET_S)} s (folder too large).")
+                break
+            d, depth = stack.pop()
+            try:
+                with os.scandir(d) as it:
+                    entries = list(it)
+            except OSError as exc:
+                st.errors.append(f"Cannot read {d}: {exc.strerror or exc}")
+                continue
+            entries_seen += len(entries)
+            if entries_seen > MAX_ENTRIES:
+                st.errors.append(f"Stopped scanning {root}: more than {MAX_ENTRIES} entries.")
+                break
+            names = {e.name for e in entries}
+            claimed = False
+            # --- directory-level detection
+            if "manifests" in names and "blobs" in names:
+                out += detect_ollama_store(d, budget)
+                continue
+            if "model_index.json" in names:
+                rec = detect_diffusers(d, budget)
+                if rec:
+                    out.append(rec)
+                    continue
+            if "model.bin" in names:
+                rec = detect_ct2_whisper(d, budget, names)
+                if rec:
+                    out.append(rec)
+                    continue
+            if "config.json" in names and any(n.endswith((".safetensors", ".bin")) for n in names) \
+                    and not any(n.endswith(".gguf") for n in names):
+                rec = detect_transformers(d, budget, names)
+                if rec:
+                    out.append(rec)
+                    claimed = True
+            # --- files
+            for e in entries:
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        low = e.name.lower()
+                        if claimed or depth >= MAX_DEPTH or low.startswith(".") or low in SKIP_DIRS:
+                            continue
+                        stack.append((Path(e.path), depth + 1))
+                        continue
+                    if claimed or not e.is_file(follow_symlinks=True):
+                        continue
+                except OSError:
+                    continue
+                ext = os.path.splitext(e.name)[1].lower()
+                if ext not in WEIGHT_EXT:
+                    continue
+                st.files_seen += 1
+                if st.files_seen % 25 == 0:
+                    self._emit()
+                p = Path(e.path)
+                try:
+                    if ext == ".gguf":
+                        rec = detect_gguf(p, budget)
+                    elif ext in (".safetensors", ".sft"):
+                        rec = detect_safetensors(p, budget)
+                    elif ext == ".onnx":
+                        rec = detect_onnx(p, budget, names)
+                    elif ext in PICKLE_EXT:
+                        if e.stat().st_size < 1_000_000:
+                            continue  # small .bin/.pt files are rarely models (optimizer states, voices...)
+                        rec = detect_pickle(p, budget)
+                    else:
+                        rec = None
+                except OSError as exc:
+                    st.errors.append(f"Cannot read {p.name}: {exc}")
+                    continue
+                if rec:
+                    out.append(rec)
+        return out
+
+    def _link_companions(self) -> None:
+        rows = self.db.query("SELECT id, data FROM models")
+        recs = [loads(r["data"], {}) for r in rows]
+        fams: dict[str, set[str]] = {}
+        for r in recs:
+            fams.setdefault(r.get("kind", ""), set()).add(r.get("family", ""))
+        vaes = fams.get("vae", set())
+        tes = fams.get("text_encoder", set())
+        for r in recs:
+            missing = [m for m in r.get("missing", []) if not m.startswith("companion:")]
+            needs: list[str] = []
+            if r.get("kind") == "image" and r.get("family") == "flux" and r.get("details", {}).get("role") != "checkpoint":
+                if "flux_vae" not in vaes:
+                    needs.append("companion: FLUX VAE (ae.safetensors) in ComfyUI/models/vae")
+                if "t5xxl" not in tes:
+                    needs.append("companion: T5-XXL text encoder (t5xxl_fp8 or t5-v1_1-xxl GGUF)")
+                if "clip_l" not in tes:
+                    needs.append("companion: CLIP-L text encoder (clip_l.safetensors)")
+            if r.get("kind") == "video" and str(r.get("family", "")).startswith("wan"):
+                want_vae = "wan22_vae" if r.get("family") == "wan22_5b" else "wan21_vae"
+                if want_vae not in vaes:
+                    needs.append(f"companion: {'Wan 2.2' if want_vae == 'wan22_vae' else 'Wan 2.1'} VAE in ComfyUI/models/vae")
+                if "umt5" not in tes:
+                    needs.append("companion: UMT5-XXL text encoder (umt5_xxl_fp8 or GGUF)")
+            r["missing"] = missing + needs
+            self.db.execute("UPDATE models SET data=? WHERE id=?", (dumps(r), r["id"]))
+
+    # --------------------------------------------------------------- query
+    def list(self, kind: str | None = None) -> list[dict[str, Any]]:
+        rows = self.db.query("SELECT folder_id, data FROM models ORDER BY path")
+        out = []
+        for row in rows:
+            rec = loads(row["data"], {})
+            rec["folder_id"] = row["folder_id"]
+            if kind and rec.get("kind") != kind:
+                continue
+            out.append(rec)
+        order = {"llm": 0, "tts": 1, "image": 2, "video": 3, "stt": 4, "vae": 5, "text_encoder": 6}
+        out.sort(key=lambda r: (order.get(r.get("kind", ""), 9), r.get("name", "").lower()))
+        return out
+
+    def get(self, model_id: str) -> dict[str, Any]:
+        row = self.db.query_one("SELECT folder_id, data FROM models WHERE id=?", (model_id,))
+        if not row:
+            raise NotFound("Model not found (rescan the folders).")
+        rec = loads(row["data"], {})
+        rec["folder_id"] = row["folder_id"]
+        return rec

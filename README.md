@@ -64,7 +64,7 @@ When you're ready, switch stages to real local models one at a time.
 winget install Gyan.FFmpeg
 ```
 
-then double-click **`start.bat`**. It creates a virtual environment, installs dependencies and opens
+then double-click **`start.bat`**. New here? Follow the **[step-by-step guide](docs/GETTING_STARTED.md)**. It creates a virtual environment, installs dependencies and opens
 **http://127.0.0.1:8000**.
 
 **Linux / macOS**
@@ -180,6 +180,7 @@ your machine or network · no telemetry · no cloud calls · model files are rea
 
 | | |
 |---|---|
+| 🚦 [Getting started](docs/GETTING_STARTED.md) | step-by-step: install, download models, make your first reel |
 | 🏗 [Architecture](docs/ARCHITECTURE.md) | processes, folders, state, pipeline, VRAM safety, downloads |
 | 🪟 [Windows setup](docs/WINDOWS_SETUP.md) | install, Ollama, ComfyUI, GPU tips |
 | 🧪 [Mock mode](docs/MOCK_MODE.md) | a 10-minute tour with no models |

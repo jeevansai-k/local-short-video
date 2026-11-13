@@ -1,0 +1,206 @@
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../api/client";
+import { useSystemInfo, useVoices } from "../api/hooks";
+import type { Brief } from "../api/types";
+import { Field, Select, Tabs, Toggle, cx } from "./ui";
+
+const STYLE_CHIPS = [
+  "cinematic photorealistic, dramatic lighting, film grain",
+  "dark horror film still, low-key lighting, desaturated",
+  "historical oil painting, chiaroscuro, museum quality",
+  "clean futuristic 3D render, neon accents, studio lighting",
+  "anime illustration, vibrant colors, detailed background",
+  "watercolor storybook illustration, soft pastel palette",
+];
+
+type Patch = (p: Partial<Brief>) => void;
+
+export function BriefForm({ value, onChange, project, showIdea = true }: { value: Partial<Brief>; onChange: Patch; project?: string | null; showIdea?: boolean }) {
+  const info = useSystemInfo();
+  const voices = useVoices();
+  const music = useQuery({
+    queryKey: ["assets", project, "music"],
+    enabled: !!project,
+    queryFn: () => api<{ name: string }[]>(`/projects/${project}/assets/music`),
+  });
+  const b = value;
+  const set = (k: keyof Brief, v: any) => onChange({ [k]: v } as Partial<Brief>);
+  const nested = (k: "voice" | "captions" | "music", patch: Record<string, any>) => onChange({ [k]: { ...(b[k] as any), ...patch } } as Partial<Brief>);
+  const presets = info.data?.presets ?? [];
+  const langs = info.data?.languages ?? { en: "English" };
+  const voiceOpts = (voices.data?.voices ?? []).map((v) => ({ value: v.id, label: `${v.name}${v.language ? ` (${v.language})` : ""}${v.gender ? ` · ${v.gender}` : ""}` }));
+  const curVoice = b.voice?.voice_id ?? "";
+  if (curVoice && !voiceOpts.find((o) => o.value === curVoice)) voiceOpts.unshift({ value: curVoice, label: `${curVoice} (used by real TTS)` });
+  voiceOpts.unshift({ value: "", label: "Default voice" });
+  const trackOpts = [
+    ...Object.entries(info.data?.builtin_tracks ?? {}).map(([k, label]) => ({ value: `builtin:${k}`, label: `Built-in: ${label}` })),
+    ...(music.data ?? []).map((m) => ({ value: m.name, label: `Project: ${m.name}` })),
+  ];
+  return (
+    <div className="space-y-5">
+      {showIdea && (
+        <div className="space-y-3">
+          <Tabs
+            value={(b.input_mode ?? "idea") as "idea" | "topic" | "full_script"}
+            onChange={(v) => set("input_mode", v)}
+            items={[
+              { id: "idea", label: "Story idea" },
+              { id: "topic", label: "Topic / facts" },
+              { id: "full_script", label: "Full script" },
+            ]}
+          />
+          <textarea
+            className="input min-h-[120px] font-normal"
+            rows={b.input_mode === "full_script" ? 10 : 5}
+            placeholder={
+              b.input_mode === "full_script"
+                ? "Paste your finished narration. It will be split into scenes without changing your words."
+                : b.input_mode === "topic"
+                  ? "e.g. How lighthouses warned ships before electricity"
+                  : "e.g. A night guard notices the museum statues have moved every morning…"
+            }
+            value={b.idea ?? ""}
+            onChange={(e) => set("idea", e.target.value)}
+            aria-label="Story idea"
+          />
+          <Field label="Working title (optional)">
+            <input className="input" value={b.title ?? ""} onChange={(e) => set("title", e.target.value)} placeholder="Leave empty to let the writer choose" />
+          </Field>
+        </div>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Field label="Story type">
+          <Select
+            value={b.story_type ?? "custom"}
+            onChange={(v) => set("story_type", v)}
+            options={[...presets.map((p) => ({ value: p.id, label: p.name })), ...(presets.find((p) => p.id === b.story_type) || !b.story_type ? [] : [{ value: b.story_type, label: b.story_type }])]}
+          />
+        </Field>
+        <Field label="Language">
+          <Select value={b.language ?? "en"} onChange={(v) => set("language", v)} options={Object.entries(langs).map(([k, v]) => ({ value: k, label: v }))} />
+        </Field>
+        <Field label="Tone">
+          <input className="input" value={b.tone ?? ""} onChange={(e) => set("tone", e.target.value)} placeholder="eerie, uplifting, curious…" />
+        </Field>
+        <Field label={`Target length: ${b.target_duration_s ?? 45}s`} hint="Reels/Shorts work best between 20 and 60 seconds.">
+          <input type="range" min={15} max={90} step={5} className="w-full accent-violet-600" value={b.target_duration_s ?? 45} onChange={(e) => set("target_duration_s", Number(e.target.value))} />
+        </Field>
+        <Field label="Voice">
+          <Select value={curVoice} onChange={(v) => nested("voice", { voice_id: v })} options={voiceOpts} />
+        </Field>
+        <Field label={`Voice speed: ${(b.voice?.speed ?? 1).toFixed(2)}×`}>
+          <input type="range" min={0.7} max={1.3} step={0.05} className="w-full accent-violet-600" value={b.voice?.speed ?? 1} onChange={(e) => nested("voice", { speed: Number(e.target.value) })} />
+        </Field>
+      </div>
+
+      <Field label="Visual style" hint="Appended to every image prompt so the reel looks consistent.">
+        <textarea className="input" rows={2} value={b.visual_style ?? ""} onChange={(e) => set("visual_style", e.target.value)} />
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {STYLE_CHIPS.map((s) => (
+            <button key={s} type="button" className="btn btn-sm btn-ghost border border-dashed border-zinc-300 dark:border-zinc-700" onClick={() => set("visual_style", s)}>
+              {s.split(",")[0]}
+            </button>
+          ))}
+        </div>
+      </Field>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Field label="Aspect ratio">
+          <Select
+            value={b.aspect_ratio ?? "9:16"}
+            onChange={(v) => set("aspect_ratio", v)}
+            options={[
+              { value: "9:16", label: "9:16 vertical (1080×1920) – Reels, Shorts, TikTok" },
+              { value: "4:5", label: "4:5 portrait (1080×1350)" },
+              { value: "1:1", label: "1:1 square (1080×1080)" },
+              { value: "16:9", label: "16:9 landscape (1920×1080)" },
+            ]}
+          />
+        </Field>
+        <Field label="Motion" hint="Ken Burns needs no model and is the safest choice on 6 GB.">
+          <Select
+            value={b.motion_mode ?? "kenburns"}
+            onChange={(v) => set("motion_mode", v)}
+            options={[
+              { value: "kenburns", label: "Ken Burns pan & zoom (no model)" },
+              { value: "ai_selected", label: "AI motion for selected scenes" },
+              { value: "ai_all", label: "AI motion for every scene (slow)" },
+              { value: "static", label: "Static images" },
+            ]}
+          />
+        </Field>
+        <Field label="Quality profile">
+          <Select
+            value={b.quality_profile ?? "safe"}
+            onChange={(v) => set("quality_profile", v)}
+            options={(info.data?.profiles ?? []).map((p) => ({ value: p.id, label: p.label }))}
+          />
+        </Field>
+      </div>
+      {info.data && (
+        <p className="muted -mt-2 text-xs">{info.data.profiles.find((p) => p.id === (b.quality_profile ?? "safe"))?.description}</p>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="space-y-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+          <Toggle checked={b.captions?.enabled ?? true} onChange={(v) => nested("captions", { enabled: v })} label="Burn in captions" hint="An SRT file is exported either way." />
+          <div className={cx("grid gap-3 sm:grid-cols-2", !(b.captions?.enabled ?? true) && "opacity-50")}>
+            <Field label="Caption style">
+              <Select value={b.captions?.style ?? "bold_pop"} onChange={(v) => nested("captions", { style: v })} options={(info.data?.caption_styles ?? ["bold_pop"]).map((s) => ({ value: s, label: s.replace("_", " ") }))} />
+            </Field>
+            <Field label="Position">
+              <Select
+                value={b.captions?.position ?? "lower_third"}
+                onChange={(v) => nested("captions", { position: v })}
+                options={[
+                  { value: "lower_third", label: "Lower third (safe zone)" },
+                  { value: "center", label: "Center" },
+                  { value: "upper_third", label: "Upper third" },
+                ]}
+              />
+            </Field>
+            <Field label={`Words per caption: ${b.captions?.max_words ?? 4}`}>
+              <input type="range" min={1} max={8} className="w-full accent-violet-600" value={b.captions?.max_words ?? 4} onChange={(e) => nested("captions", { max_words: Number(e.target.value) })} />
+            </Field>
+            <div className="space-y-2 pt-5">
+              <Toggle checked={b.captions?.highlight_words ?? true} onChange={(v) => nested("captions", { highlight_words: v })} label="Highlight spoken word" />
+              <Toggle checked={b.captions?.uppercase ?? false} onChange={(v) => nested("captions", { uppercase: v })} label="UPPERCASE" />
+            </div>
+          </div>
+        </div>
+        <div className="space-y-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+          <Toggle checked={b.music?.enabled ?? false} onChange={(v) => nested("music", { enabled: v })} label="Background music" hint="Ducked automatically under the voice." />
+          <div className={cx("grid gap-3 sm:grid-cols-2", !(b.music?.enabled ?? false) && "opacity-50")}>
+            <Field label="Track" hint={project ? "Upload your own tracks in Projects → Assets." : undefined} className="sm:col-span-2">
+              <Select value={b.music?.track ?? "builtin:ambient_pad"} onChange={(v) => nested("music", { track: v })} options={trackOpts} />
+            </Field>
+            <Field label={`Music volume: ${b.music?.volume_db ?? -20} dB`}>
+              <input type="range" min={-40} max={-6} className="w-full accent-violet-600" value={b.music?.volume_db ?? -20} onChange={(e) => nested("music", { volume_db: Number(e.target.value) })} />
+            </Field>
+            <div className="pt-5">
+              <Toggle checked={b.music?.ducking ?? true} onChange={(v) => nested("music", { ducking: v })} label="Duck under voice" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <details className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+        <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Toggle checked={b.auto_approve ?? false} onChange={(v) => set("auto_approve", v)} label="Skip approval steps" hint="Run straight through script and final review (good for batches)." />
+          <Toggle checked={b.fit_to_duration ?? false} onChange={(v) => set("fit_to_duration", v)} label="Fit voice to target length" hint="Re-speaks once with adjusted speed (0.85–1.2×)." />
+          <Field label={`Pause between scenes: ${(b.scene_gap_s ?? 0.25).toFixed(2)}s`}>
+            <input type="range" min={0} max={1} step={0.05} className="w-full accent-violet-600" value={b.scene_gap_s ?? 0.25} onChange={(e) => set("scene_gap_s", Number(e.target.value))} />
+          </Field>
+          <Field label="Seed (optional)" hint="Same seed + same prompts = same images.">
+            <input className="input" type="number" value={b.seed ?? ""} onChange={(e) => set("seed", e.target.value === "" ? null : Number(e.target.value))} />
+          </Field>
+          <Field label="Notes" className="sm:col-span-2">
+            <input className="input" value={b.notes ?? ""} onChange={(e) => set("notes", e.target.value)} />
+          </Field>
+        </div>
+      </details>
+    </div>
+  );
+}

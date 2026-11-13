@@ -1,0 +1,258 @@
+{
+  "id": "wan22_ti2v_5b_gguf_i2v",
+  "kind": "video",
+  "title": "Wan 2.2 TI2V 5B (GGUF) - low VRAM image-to-video",
+  "description": "Wan 2.2 TI2V 5B with a GGUF-quantized model (Q4_K_M ~3.4 GB) and a GGUF UMT5 encoder. Best choice for 6 GB GPUs.",
+  "family": "wan22_5b",
+  "requires_custom_nodes": [
+    "ComfyUI-GGUF"
+  ],
+  "required_models": {
+    "unet_name": {
+      "node": "1",
+      "input": "unet_name",
+      "default": "Wan2.2-TI2V-5B-Q4_K_M.gguf",
+      "folder": "unet",
+      "label": "Wan 2.2 TI2V 5B (.gguf)"
+    },
+    "clip_name": {
+      "node": "2",
+      "input": "clip_name",
+      "default": "umt5-xxl-encoder-Q4_K_M.gguf",
+      "folder": "text_encoders",
+      "label": "UMT5-XXL encoder (.gguf or fp8 .safetensors)"
+    },
+    "vae_name": {
+      "node": "3",
+      "input": "vae_name",
+      "default": "wan2.2_vae.safetensors",
+      "folder": "vae",
+      "label": "Wan 2.2 VAE (not the 2.1 VAE)"
+    }
+  },
+  "defaults": {
+    "steps": 20,
+    "cfg": 5.0,
+    "sampler": "uni_pc",
+    "scheduler": "simple",
+    "width": 480,
+    "height": 832,
+    "frames": 33,
+    "shift": 8.0
+  },
+  "inputs": {
+    "positive_prompt": [
+      {
+        "node": "5",
+        "input": "text"
+      }
+    ],
+    "negative_prompt": [
+      {
+        "node": "6",
+        "input": "text"
+      }
+    ],
+    "start_image": [
+      {
+        "node": "7",
+        "input": "image"
+      }
+    ],
+    "width": [
+      {
+        "node": "8",
+        "input": "width"
+      }
+    ],
+    "height": [
+      {
+        "node": "8",
+        "input": "height"
+      }
+    ],
+    "frames": [
+      {
+        "node": "8",
+        "input": "length"
+      }
+    ],
+    "seed": [
+      {
+        "node": "9",
+        "input": "seed"
+      }
+    ],
+    "steps": [
+      {
+        "node": "9",
+        "input": "steps"
+      }
+    ],
+    "cfg": [
+      {
+        "node": "9",
+        "input": "cfg"
+      }
+    ],
+    "sampler": [
+      {
+        "node": "9",
+        "input": "sampler_name"
+      }
+    ],
+    "scheduler": [
+      {
+        "node": "9",
+        "input": "scheduler"
+      }
+    ],
+    "shift": [
+      {
+        "node": "4",
+        "input": "shift"
+      }
+    ],
+    "filename_prefix": [
+      {
+        "node": "11",
+        "input": "filename_prefix"
+      }
+    ]
+  },
+  "outputs": [
+    "11"
+  ],
+  "vram_gb": 5.5,
+  "ram_gb": 9.0,
+  "size_multiple": 32,
+  "fps": 24,
+  "notes": [
+    "Frames must be 4k+1 (17, 33, 49, 81...). Width/height must be multiples of 32.",
+    "The workflow saves PNG frames; ReelForge encodes them to MP4 itself (no video custom nodes needed)."
+  ],
+  "workflow": {
+    "1": {
+      "class_type": "UnetLoaderGGUF",
+      "inputs": {
+        "unet_name": "Wan2.2-TI2V-5B-Q4_K_M.gguf"
+      }
+    },
+    "2": {
+      "class_type": "CLIPLoaderGGUF",
+      "inputs": {
+        "clip_name": "umt5-xxl-encoder-Q4_K_M.gguf",
+        "type": "wan"
+      }
+    },
+    "3": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "wan2.2_vae.safetensors"
+      }
+    },
+    "4": {
+      "class_type": "ModelSamplingSD3",
+      "inputs": {
+        "shift": 8.0,
+        "model": [
+          "1",
+          0
+        ]
+      }
+    },
+    "5": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "slow cinematic camera push-in",
+        "clip": [
+          "2",
+          0
+        ]
+      }
+    },
+    "6": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "static, frozen, blurry, distorted, text, watermark, low quality",
+        "clip": [
+          "2",
+          0
+        ]
+      }
+    },
+    "7": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "reelforge_start.png"
+      }
+    },
+    "8": {
+      "class_type": "Wan22ImageToVideoLatent",
+      "inputs": {
+        "vae": [
+          "3",
+          0
+        ],
+        "width": 480,
+        "height": 832,
+        "length": 33,
+        "batch_size": 1,
+        "start_image": [
+          "7",
+          0
+        ]
+      }
+    },
+    "9": {
+      "class_type": "KSampler",
+      "inputs": {
+        "seed": 0,
+        "steps": 20,
+        "cfg": 5.0,
+        "sampler_name": "uni_pc",
+        "scheduler": "simple",
+        "denoise": 1.0,
+        "model": [
+          "4",
+          0
+        ],
+        "positive": [
+          "5",
+          0
+        ],
+        "negative": [
+          "6",
+          0
+        ],
+        "latent_image": [
+          "8",
+          0
+        ]
+      }
+    },
+    "10": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "9",
+          0
+        ],
+        "vae": [
+          "3",
+          0
+        ]
+      }
+    },
+    "11": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "filename_prefix": "reelforge/clip",
+        "images": [
+          "10",
+          0
+        ]
+      }
+    }
+  }
+}

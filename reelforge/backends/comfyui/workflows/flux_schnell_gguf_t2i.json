@@ -1,0 +1,43 @@
+{
+  "id": "flux_schnell_gguf_t2i",
+  "kind": "image",
+  "title": "FLUX.1 schnell (GGUF) - low VRAM text-to-image",
+  "description": "4-step FLUX.1 schnell with a GGUF-quantized transformer (Q4_K_S ~6.8 GB, Q3_K_S ~5.2 GB). Recommended for 6 GB GPUs; ComfyUI offloads what does not fit.",
+  "family": "flux",
+  "requires_custom_nodes": ["ComfyUI-GGUF"],
+  "required_models": {
+    "unet_name": {"node": "1", "input": "unet_name", "default": "flux1-schnell-Q4_K_S.gguf", "folder": "unet", "label": "FLUX schnell transformer (.gguf)"},
+    "clip_name1": {"node": "2", "input": "clip_name1", "default": "t5-v1_1-xxl-encoder-Q4_K_M.gguf", "folder": "text_encoders", "label": "T5-XXL text encoder (.gguf or fp8 .safetensors)"},
+    "clip_name2": {"node": "2", "input": "clip_name2", "default": "clip_l.safetensors", "folder": "text_encoders", "label": "CLIP-L text encoder"},
+    "vae_name": {"node": "3", "input": "vae_name", "default": "ae.safetensors", "folder": "vae", "label": "FLUX VAE (ae.safetensors)"}
+  },
+  "defaults": {"steps": 4, "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "width": 576, "height": 1024},
+  "inputs": {
+    "positive_prompt": [{"node": "4", "input": "text"}],
+    "negative_prompt": [{"node": "5", "input": "text"}],
+    "seed": [{"node": "7", "input": "seed"}],
+    "steps": [{"node": "7", "input": "steps"}],
+    "cfg": [{"node": "7", "input": "cfg"}],
+    "sampler": [{"node": "7", "input": "sampler_name"}],
+    "scheduler": [{"node": "7", "input": "scheduler"}],
+    "width": [{"node": "6", "input": "width"}],
+    "height": [{"node": "6", "input": "height"}],
+    "filename_prefix": [{"node": "9", "input": "filename_prefix"}]
+  },
+  "outputs": ["9"],
+  "vram_gb": 6.5,
+  "ram_gb": 10.0,
+  "size_multiple": 16,
+  "notes": ["Negative prompts have no effect at cfg 1 (FLUX schnell).", "First image is slow because the models load; later images reuse them."],
+  "workflow": {
+    "1": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": "flux1-schnell-Q4_K_S.gguf"}},
+    "2": {"class_type": "DualCLIPLoaderGGUF", "inputs": {"clip_name1": "t5-v1_1-xxl-encoder-Q4_K_M.gguf", "clip_name2": "clip_l.safetensors", "type": "flux"}},
+    "3": {"class_type": "VAELoader", "inputs": {"vae_name": "ae.safetensors"}},
+    "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "a cinematic photo", "clip": ["2", 0]}},
+    "5": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["2", 0]}},
+    "6": {"class_type": "EmptySD3LatentImage", "inputs": {"width": 576, "height": 1024, "batch_size": 1}},
+    "7": {"class_type": "KSampler", "inputs": {"seed": 0, "steps": 4, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0, "model": ["1", 0], "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["6", 0]}},
+    "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["3", 0]}},
+    "9": {"class_type": "SaveImage", "inputs": {"filename_prefix": "reelforge/keyframe", "images": ["8", 0]}}
+  }
+}

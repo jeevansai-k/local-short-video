@@ -1,0 +1,12 @@
+# Optional in-process backends. None of these download models by themselves;
+# you point ReelForge at model files you already have.
+#
+#   Kokoro TTS (ONNX, runs on CPU, 0 VRAM):   kokoro-onnx
+#   Piper TTS (CLI, CPU):                     piper-tts
+#   Caption alignment (Whisper, CPU int8):    faster-whisper
+#
+# Install:  pip install -r requirements-optional.txt
+# GPU ONNX runtime (optional, Kokoro on GPU): pip install onnxruntime-gpu
+kokoro-onnx>=0.4
+piper-tts>=1.2
+faster-whisper>=1.0

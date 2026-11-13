@@ -1,0 +1,182 @@
+{
+  "id": "sd15_t2i",
+  "kind": "image",
+  "title": "Stable Diffusion 1.5 checkpoint - lightest text-to-image",
+  "description": "Any single-file SD 1.5 checkpoint. Lightest option (~2-4 GB VRAM); generates at 512x912 and the pipeline upscales to 1080x1920.",
+  "family": "sd15",
+  "requires_custom_nodes": [],
+  "required_models": {
+    "ckpt_name": {
+      "node": "1",
+      "input": "ckpt_name",
+      "default": "v1-5-pruned-emaonly.safetensors",
+      "folder": "checkpoints",
+      "label": "SD 1.5 checkpoint"
+    }
+  },
+  "defaults": {
+    "steps": 25,
+    "cfg": 7.0,
+    "sampler": "dpmpp_2m",
+    "scheduler": "karras",
+    "width": 512,
+    "height": 912
+  },
+  "inputs": {
+    "positive_prompt": [
+      {
+        "node": "2",
+        "input": "text"
+      }
+    ],
+    "negative_prompt": [
+      {
+        "node": "3",
+        "input": "text"
+      }
+    ],
+    "seed": [
+      {
+        "node": "5",
+        "input": "seed"
+      }
+    ],
+    "steps": [
+      {
+        "node": "5",
+        "input": "steps"
+      }
+    ],
+    "cfg": [
+      {
+        "node": "5",
+        "input": "cfg"
+      }
+    ],
+    "sampler": [
+      {
+        "node": "5",
+        "input": "sampler_name"
+      }
+    ],
+    "scheduler": [
+      {
+        "node": "5",
+        "input": "scheduler"
+      }
+    ],
+    "width": [
+      {
+        "node": "4",
+        "input": "width"
+      }
+    ],
+    "height": [
+      {
+        "node": "4",
+        "input": "height"
+      }
+    ],
+    "filename_prefix": [
+      {
+        "node": "7",
+        "input": "filename_prefix"
+      }
+    ]
+  },
+  "outputs": [
+    "7"
+  ],
+  "vram_gb": 3.5,
+  "ram_gb": 6.0,
+  "size_multiple": 8,
+  "notes": [
+    "SD 1.5 is trained at 512 px; the Safe profile size is reduced automatically for this template."
+  ],
+  "workflow": {
+    "1": {
+      "class_type": "CheckpointLoaderSimple",
+      "inputs": {
+        "ckpt_name": "v1-5-pruned-emaonly.safetensors"
+      }
+    },
+    "2": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "a cinematic photo",
+        "clip": [
+          "1",
+          1
+        ]
+      }
+    },
+    "3": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "text, watermark, blurry",
+        "clip": [
+          "1",
+          1
+        ]
+      }
+    },
+    "4": {
+      "class_type": "EmptyLatentImage",
+      "inputs": {
+        "width": 512,
+        "height": 912,
+        "batch_size": 1
+      }
+    },
+    "5": {
+      "class_type": "KSampler",
+      "inputs": {
+        "seed": 0,
+        "steps": 25,
+        "cfg": 7.0,
+        "sampler_name": "dpmpp_2m",
+        "scheduler": "karras",
+        "denoise": 1.0,
+        "model": [
+          "1",
+          0
+        ],
+        "positive": [
+          "2",
+          0
+        ],
+        "negative": [
+          "3",
+          0
+        ],
+        "latent_image": [
+          "4",
+          0
+        ]
+      }
+    },
+    "6": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "5",
+          0
+        ],
+        "vae": [
+          "1",
+          2
+        ]
+      }
+    },
+    "7": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "filename_prefix": "reelforge/keyframe",
+        "images": [
+          "6",
+          0
+        ]
+      }
+    }
+  }
+}

@@ -4,7 +4,7 @@ ReelForge builds these commands as argument lists (never through a shell) and ru
 **story folder as the working directory**, so every path is relative. That avoids the classic Windows
 problem of `C:` drive letters breaking the `subtitles=` filter.
 
-The commands below are copied from a real mock run (`logs/ffmpeg_assembly.log` in every story folder
+The commands below are copied from a real run (`logs/ffmpeg_assembly.log` in every story folder
 records the exact commands used for that story).
 
 ## 1. One segment per scene (Ken Burns from a still keyframe)

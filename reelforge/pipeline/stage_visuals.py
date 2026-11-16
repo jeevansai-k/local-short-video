@@ -6,7 +6,6 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from ..backends.mock import MockImage
 from ..errors import OutOfMemory, ReelForgeError
 from ..runtime.oom import is_oom, oom_advice
 from ..runtime.profiles import degrade_keyframe, degrade_video, keyframe_size, valid_frames, video_size
@@ -75,8 +74,6 @@ def run_keyframes(ctx: RunContext) -> StageResult:
             out = ctx.paths.images / scene_file(i, "png")
             w, h = params["w"], params["h"]
             seed = params["seed"]
-            if isinstance(backend, MockImage):
-                backend.scene_index, backend.scene_count, backend.style = i, n, _style(ctx)
             attempts = 0
             while True:
                 attempts += 1

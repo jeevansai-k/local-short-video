@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from reelforge.models.fakes import build_fake_library, write_gguf, write_safetensors
 from reelforge.models.gguf import GGUFError, read_gguf
 from reelforge.models.safetensors_header import SafetensorsError, classify_tensors, read_safetensors_header
 from reelforge.models.scanner import ModelScanner
+from tests.support.fake_models import build_fake_library, write_gguf, write_safetensors
 
 
 def snapshot(root: Path) -> dict[str, tuple[int, int]]:

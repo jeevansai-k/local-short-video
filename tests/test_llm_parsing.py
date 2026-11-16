@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import json
 
-from reelforge.llm.mock_writer import mock_script_dict
 from reelforge.llm.parsing import extract_json_text, normalize_move, parse_script, strip_think
 from reelforge.llm.prompts import render
 from reelforge.llm.splitter import scene_count_for, split_into_scenes
 from reelforge.schemas.brief import Brief
+from tests.support.fake_writer import mock_script_dict
 
 GOOD = {
     "title": "The Last Train",

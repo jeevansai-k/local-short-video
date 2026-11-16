@@ -47,7 +47,7 @@ prompts with quotes or braces are safe. Video templates also map `start_image` (
 3. A raw API export is mapped automatically (KSampler seed/steps/cfg, the positive/negative
    CLIPTextEncode nodes, EmptyLatentImage size, LoadImage, SaveImage). For anything unusual, wrap it in
    the template format above.
-4. Select it in *Models → Stage assignment*.
+4. It appears in *Models → Stage parameters → Workflow template*.
 
 Before every run ReelForge asks ComfyUI (`/object_info`) whether all node types and model files exist
 and tells you exactly what is missing.

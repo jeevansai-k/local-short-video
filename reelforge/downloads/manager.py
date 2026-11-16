@@ -23,9 +23,10 @@ import httpx
 
 from ..config import Settings
 from ..db import Database, dumps, loads
-from ..errors import Conflict, DownloadError, NotFound, ValidationFailed
-from ..security import check_engine_url, is_within, sanitize_filename
+from ..errors import Conflict, DiskFull, DownloadError, NotFound
+from ..security import check_engine_url, sanitize_filename
 from ..util.ids import new_id
+from .destination import ensure_directory, resolve_directory
 from .policy import redirect_allowed
 
 log = logging.getLogger(__name__)
@@ -37,14 +38,12 @@ MAX_PARALLEL = 2
 class DownloadManager:
     def __init__(self, db: Database, env: Settings, *, settings_loader: Callable[[], Any],
                  publish: Callable[[dict[str, Any]], None] | None = None,
-                 allowed_roots: Callable[[], list[Path]] | None = None,
                  on_complete: Callable[[dict[str, Any]], None] | None = None,
                  transport: httpx.BaseTransport | None = None) -> None:
         self.db = db
         self.env = env
         self.settings_loader = settings_loader
         self.publish = publish or (lambda m: None)
-        self.allowed_roots = allowed_roots or (lambda: [env.models_path])
         self.on_complete = on_complete
         self.transport = transport
         self._flags: dict[str, str] = {}
@@ -83,16 +82,11 @@ class DownloadManager:
             self.db.execute("UPDATE downloads SET status='paused', updated_at=? WHERE id=?", (time.time(), r["id"]))
 
     # ------------------------------------------------------------- create
-    def resolve_dest(self, folder: str, filename: str) -> Path:
+    def resolve_dest(self, folder: str, filename: str, size: int | None = None) -> Path:
+        """Any writable folder is accepted. Missing folders are created (mkdir -p); write permission and free
+        disk space are verified up front so a bad choice fails now, not after the first gigabyte."""
         name = sanitize_filename(filename, default="model")
-        base = Path(os.path.expandvars(folder)).expanduser()
-        if not base.is_absolute():
-            base = self.env.models_path / base
-        base = base.resolve()
-        roots = [Path(r).resolve() for r in self.allowed_roots()]
-        if not any(is_within(base, r) for r in roots):
-            raise ValidationFailed("Downloads can only be saved inside a registered model folder or the ReelForge "
-                                   "models folder.", details={"allowed": [str(r) for r in roots]})
+        base = ensure_directory(resolve_directory(folder, self.env.models_path), size)
         return base / name
 
     def create(self, *, kind: str, title: str, url: str | None, dest: Path | None, size: int | None,
@@ -106,8 +100,7 @@ class DownloadManager:
                 raise Conflict("A download to the same file is already in progress.")
             free = _disk_free(dest.parent)
             if size and free is not None and free < size * 1.05 + 1024**3:
-                raise DownloadError(f"Not enough disk space: {size / 1024**3:.1f} GB needed, {free / 1024**3:.1f} GB free.",
-                                    code="disk_full")
+                raise DiskFull(f"Not enough disk space: {size / 1024**3:.1f} GB needed, {free / 1024**3:.1f} GB free.")
         did = new_id("dl_")
         now = time.time()
         data = {"title": title, "tier": tier, "license": license_, **(extra or {})}
@@ -229,7 +222,7 @@ class DownloadManager:
                 with client.stream("GET", current, headers=headers) as r:
                     if r.status_code in (301, 302, 303, 307, 308):
                         nxt = str(httpx.URL(current).join(r.headers.get("location", "")))
-                        if not redirect_allowed(nxt, tier) and not row["data"].get("local_test"):
+                        if not redirect_allowed(nxt, tier):
                             raise DownloadError(f"Redirect to an unexpected host was blocked: {httpx.URL(nxt).host}")
                         current = nxt
                         continue

@@ -1,4 +1,4 @@
-"""Deterministic scene splitting (no LLM): used for full scripts in mock mode and
+"""Deterministic scene splitting (no LLM): used for full scripts when the model's answer is unusable and
 as the fallback when an LLM keeps returning unusable output."""
 
 from __future__ import annotations

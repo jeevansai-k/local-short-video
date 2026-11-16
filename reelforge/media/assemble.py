@@ -16,13 +16,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import encoders as enc_mod
+from .encoders import EncoderChoice
 from .ffmpeg import FFmpegInfo, default_threads, run_ffmpeg
 from .kenburns import still_filter
+
+CPU_H264 = EncoderChoice("libx264", "h264", "cpu", False, "CPU [libx264]", "default", False)
 
 
 @dataclass
 class EncodeSettings:
-    encoder: str = "libx264"
+    choice: EncoderChoice = CPU_H264
     preset: str = "medium"
     crf: int = 20
     threads: int = 0
@@ -30,6 +34,10 @@ class EncodeSettings:
     audio_bitrate: str = "192k"
     loudness_lufs: float = -14.0
     true_peak: float = -1.5
+
+    @property
+    def encoder(self) -> str:
+        return self.choice.encoder
 
 
 @dataclass
@@ -71,14 +79,17 @@ def _rel(root: Path, p: Path) -> str:
 
 
 def segment_args(root: Path, spec: SegmentSpec, out: Path, width: int, height: int, fps: int,
-                 threads: int) -> list[str]:
+                 threads: int, choice: EncoderChoice = CPU_H264) -> list[str]:
     src = _rel(root, spec.source)
-    common_out = ["-frames:v", str(spec.frames), "-r", str(fps), "-c:v", "libx264", "-preset", "veryfast",
-                  "-crf", "16", "-pix_fmt", "yuv420p", "-video_track_timescale", "15360", "-an",
-                  "-threads", str(threads), _rel(root, out)]
+    tail = enc_mod.filter_tail(choice)
+    common_out = ["-frames:v", str(spec.frames), "-r", str(fps),
+                  *enc_mod.video_args(choice, crf=16, preset="veryfast", intermediate=True),
+                  "-video_track_timescale", "15360", "-an", "-threads", str(threads), _rel(root, out)]
+    pre = enc_mod.pre_input_args(choice)
     if spec.kind == "still":
         vf = still_filter(spec.move, spec.frames, width, height, fps, intensity=spec.intensity)
-        return ["-i", src, "-filter_complex", f"[0:v]{vf}[v]", "-map", "[v]", *common_out]
+        graph = f"[0:v]{vf}" + ("" if choice.api != "vaapi" else f",{tail}") + "[v]"
+        return [*pre, "-i", src, "-filter_complex", graph, "-map", "[v]", *common_out]
     # AI clip: cover-scale, then stretch or ping-pong loop to fill the scene
     target = spec.frames / fps
     clip_d = max(0.04, spec.clip_duration or target)
@@ -86,16 +97,16 @@ def segment_args(root: Path, spec: SegmentSpec, out: Path, width: int, height: i
              f"crop={width}:{height},setsar=1")
     stretch = target / clip_d
     if stretch <= 1.0:
-        graph = f"[0:v]{cover},fps={fps},format=yuv420p[v]"
+        graph = f"[0:v]{cover},fps={fps},{tail}[v]"
     elif stretch <= 1.3:
-        graph = f"[0:v]setpts={stretch:.4f}*PTS,{cover},fps={fps},format=yuv420p[v]"
+        graph = f"[0:v]setpts={stretch:.4f}*PTS,{cover},fps={fps},{tail}[v]"
     else:
         cf = max(1, round(clip_d * fps))
         period = 2 * cf
         loops = math.ceil(spec.frames / period)
         graph = (f"[0:v]fps={fps},{cover},split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1:a=0,"
-                 f"loop=loop={loops}:size={period}:start=0,setpts=N/({fps}*TB),format=yuv420p[v]")
-    return ["-i", src, "-filter_complex", graph, "-map", "[v]", *common_out]
+                 f"loop=loop={loops}:size={period}:start=0,setpts=N/({fps}*TB),{tail}[v]")
+    return [*pre, "-i", src, "-filter_complex", graph, "-map", "[v]", *common_out]
 
 
 def concat_args(list_file_rel: str, out_rel: str) -> list[str]:
@@ -103,12 +114,8 @@ def concat_args(list_file_rel: str, out_rel: str) -> list[str]:
 
 
 def video_codec_args(enc: EncodeSettings) -> list[str]:
-    gop = str(enc.fps * 2)
-    if enc.encoder == "h264_nvenc":
-        return ["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", str(enc.crf + 1),
-                "-b:v", "0", "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(enc.fps), "-g", gop]
-    return ["-c:v", "libx264", "-preset", enc.preset, "-crf", str(enc.crf), "-profile:v", "high",
-            "-level:v", "4.2", "-pix_fmt", "yuv420p", "-r", str(enc.fps), "-g", gop]
+    return [*enc_mod.video_args(enc.choice, crf=enc.crf, preset=enc.preset), "-r", str(enc.fps),
+            "-g", str(enc.fps * 2)]
 
 
 def final_args(
@@ -127,7 +134,7 @@ def final_args(
     logo: LogoSpec | None = None,
 ) -> list[str]:
     d = f"{duration:.3f}"
-    args = ["-i", _rel(root, video), "-i", _rel(root, narration)]
+    args = [*enc_mod.pre_input_args(enc.choice), "-i", _rel(root, video), "-i", _rel(root, narration)]
     idx = 2
     music_idx = logo_idx = None
     if music:
@@ -161,7 +168,7 @@ def final_args(
         parts.append(f"[{logo_idx}:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa={logo.opacity:.2f}[lg]")
         parts.append(f"{vcur}[lg]overlay={pos[0]}:{pos[1]}:format=auto[vl]")
         vcur = "[vl]"
-    parts.append(f"{vcur}format=yuv420p[vout]")
+    parts.append(f"{vcur}{enc_mod.filter_tail(enc.choice)}[vout]")
 
     loud = f"loudnorm=I={enc.loudness_lufs}:TP={enc.true_peak}:LRA=11"
     parts.append(f"[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur={d}[nar]")
@@ -205,7 +212,8 @@ class Assembler:
         self.seg_dir = self.root / "temp" / "segments"
 
     def segment_path(self, spec: SegmentSpec) -> Path:
-        return self.seg_dir / f"seg_{spec.index:02d}_{spec.fingerprint[:12] or 'x'}.mp4"
+        # the encoder is part of the name: segments from different encoders are never concatenated together
+        return self.seg_dir / f"seg_{spec.index:02d}_{spec.fingerprint[:12] or 'x'}_{self.enc.choice.tag}.mp4"
 
     def render_segment(self, spec: SegmentSpec, on_progress: Callable[[float], None] | None = None) -> tuple[Path, bool]:
         """Returns (path, reused_from_cache)."""
@@ -220,7 +228,7 @@ class Assembler:
                 pass
         tmp = out.with_name(out.stem + ".part.mp4")
         args = segment_args(self.root, spec, tmp, self.width, self.height, self.enc.fps,
-                            default_threads(self.enc.threads))
+                            default_threads(self.enc.threads), self.enc.choice)
         run_ffmpeg(self.info.ffmpeg, args, cwd=self.root, duration=spec.frames / self.enc.fps,
                    on_progress=on_progress, cancel_check=self.cancel_check, log_path=self.log_path)
         tmp.replace(out)

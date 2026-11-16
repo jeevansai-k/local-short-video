@@ -86,11 +86,12 @@ def _brief_fp(brief: Brief) -> str:
 
 
 def _needs_confirmation(state: AppState, project: str, story: str, confirm: bool, from_stage: str | None,
-                        until_stage: str | None = None, regenerate_script: bool = False) -> None:
+                        until_stage: str | None = None, regenerate_script: bool = False,
+                        model_map: dict[str, str] | None = None) -> None:
     app = state.settings()
-    if confirm or app.mode != "real" or not app.require_heavy_confirmation:
+    if confirm or not app.require_heavy_confirmation:
         return
-    pf = build_preflight(state, project, story, from_stage, until_stage, regenerate_script)
+    pf = build_preflight(state, project, story, from_stage, until_stage, regenerate_script, model_map)
     if pf["requires_confirmation"]:
         raise Conflict("This run loads AI models on your GPU. Please review and confirm.", code="confirmation_required",
                        details={"preflight": pf})
@@ -219,6 +220,18 @@ class RunBody(BaseModel):
     confirm_heavy: bool = False
     regenerate_script: bool = False
     force_assembly: bool = False
+    model_map: dict[str, str] | None = Field(
+        None, description="Per-run model bindings (script_model, voice_model, keyframes_model, motion_model, "
+                          "caption_model -> registry id) that override the global and project maps.")
+
+
+def _clean_map(m: dict[str, str] | None) -> dict[str, str]:
+    from ...schemas.settings import STAGE_MAP_KEYS
+
+    bad = [k for k in (m or {}) if k not in STAGE_MAP_KEYS]
+    if bad:
+        raise ValidationFailed(f"Unknown model-map key(s): {', '.join(bad)}. Use {', '.join(STAGE_MAP_KEYS)}.")
+    return {k: v for k, v in (m or {}).items() if v}
 
 
 def _check_stage(name: str | None) -> None:
@@ -231,7 +244,8 @@ def preflight(project: str, story: str, body: RunBody = Body(default=RunBody()),
               state: AppState = Depends(get_state)) -> dict[str, Any]:
     _check_stage(body.from_stage)
     _check_stage(body.until_stage)
-    return build_preflight(state, project, story, body.from_stage, body.until_stage, body.regenerate_script)
+    return build_preflight(state, project, story, body.from_stage, body.until_stage, body.regenerate_script,
+                           body.model_map)
 
 
 @router.post("/projects/{project}/stories/{story}/run")
@@ -240,9 +254,10 @@ def run(project: str, story: str, body: RunBody, state: AppState = Depends(get_s
     _check_stage(body.until_stage)
     state.projects.stories(project).paths(story)
     _needs_confirmation(state, project, story, body.confirm_heavy, body.from_stage, body.until_stage,
-                        body.regenerate_script)
+                        body.regenerate_script, body.model_map)
     plan = {"from_stage": body.from_stage, "until_stage": body.until_stage,
-            "regenerate_script": body.regenerate_script, "force_assembly": body.force_assembly}
+            "regenerate_script": body.regenerate_script, "force_assembly": body.force_assembly,
+            "model_map": _clean_map(body.model_map)}
     job = state.queue.enqueue(project, story, "pipeline", plan)
     return {"job": job}
 

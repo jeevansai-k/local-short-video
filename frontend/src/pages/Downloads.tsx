@@ -1,12 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, Download, Pause, Play, ShieldAlert, ShieldCheck, Trash2, X } from "lucide-react";
+import { CircleCheck, Download, FolderOpen, Pause, Play, ShieldAlert, ShieldCheck, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useEvents } from "../api/events";
 import { useCatalog, useDownloads, useSaveSettings } from "../api/hooks";
-import type { CatalogEntry, InspectResult } from "../api/types";
+import type { CatalogEntry, DestinationCheck, InspectResult } from "../api/types";
 import { ErrorCallout, Notice, useToast } from "../components/feedback";
+import { FolderBrowser } from "../components/FolderBrowser";
 import { Badge, Card, Field, Modal, ProgressBar, Spinner, Toggle, cx } from "../components/ui";
 import { bytes } from "../lib/format";
 
@@ -18,6 +19,64 @@ function TierBadge({ tier }: { tier: string }) {
   return <Badge tone="danger"><ShieldAlert className="size-3" /> Third-party</Badge>;
 }
 
+/** Any folder on this computer. Missing folders are created, write access and free space are checked live. */
+function DestinationPicker({ dest, setDest, suggestions, totalBytes, onCheck }: {
+  dest: string; setDest: (p: string) => void; suggestions: { label: string; path: string }[]; totalBytes: number | null;
+  onCheck: (c: DestinationCheck | null) => void;
+}) {
+  const [browse, setBrowse] = useState(false);
+  const [check, setCheck] = useState<DestinationCheck | null>(null);
+  useEffect(() => {
+    if (!dest.trim()) {
+      setCheck(null);
+      onCheck(null);
+      return;
+    }
+    const t = setTimeout(() => {
+      api<DestinationCheck>("/downloads/check-destination", { body: { path: dest, size_bytes: totalBytes } })
+        .then((c) => { setCheck(c); onCheck(c); })
+        .catch(() => { setCheck(null); onCheck(null); });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [dest, totalBytes]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Field
+      label="Save to (any folder)"
+      hint="Type or browse to any folder you can write to. Missing folders are created (mkdir -p), write permission and free disk space (size + 5 % + 1 GiB) are verified, and the finished file is registered and indexed automatically. Existing files are never overwritten."
+    >
+      <div className="space-y-1.5">
+        {suggestions.map((d) => (
+          <label key={d.path} className="flex items-start gap-2 text-xs">
+            <input type="radio" name="dest" className="mt-0.5" checked={dest === d.path} onChange={() => setDest(d.path)} />
+            <span>
+              {d.label}
+              <span className="muted block font-mono">{d.path}</span>
+            </span>
+          </label>
+        ))}
+        <div className="flex gap-2">
+          <input className="input font-mono text-xs" value={dest} onChange={(e) => setDest(e.target.value)} placeholder="e.g. D:\AI\models\unet  or  /mnt/data/models/unet" spellCheck={false} aria-label="Destination folder" />
+          <button type="button" className="btn shrink-0" onClick={() => setBrowse(true)}><FolderOpen className="size-4" /> Browse…</button>
+        </div>
+        <FolderBrowser open={browse} onClose={() => setBrowse(false)} onPick={setDest} title="Choose the download folder" />
+        {check && (
+          <div className={cx("rounded-lg border px-3 py-2 text-xs", check.ok ? "border-emerald-300 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30" : "border-rose-300 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/30")} role="status" aria-live="polite">
+            {check.ok ? (
+              <span>
+                <b>OK</b> · {check.will_create ? "folder will be created" : "folder exists"} · writable · {check.free_bytes != null ? `${bytes(check.free_bytes)} free` : "free space unknown"}
+                {check.needed_bytes ? ` (needs ${bytes(check.needed_bytes)})` : ""}
+                {check.registered === false ? " · will be added to your model folders and indexed" : " · inside a registered model folder"}
+              </span>
+            ) : (
+              <ul className="list-disc pl-4">{check.problems.map((p) => <li key={p}>{p}</li>)}</ul>
+            )}
+          </div>
+        )}
+      </div>
+    </Field>
+  );
+}
+
 function ApproveDialog({ source, onClose }: { source: Source | null; onClose: () => void }) {
   const toast = useToast();
   const qc = useQueryClient();
@@ -26,6 +85,7 @@ function ApproveDialog({ source, onClose }: { source: Source | null; onClose: ()
   const [dest, setDest] = useState("");
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [destCheck, setDestCheck] = useState<DestinationCheck | null>(null);
   useEffect(() => {
     setInfo(null);
     setErr(null);
@@ -34,7 +94,7 @@ function ApproveDialog({ source, onClose }: { source: Source | null; onClose: ()
     api<InspectResult>("/downloads/inspect", { body: source })
       .then((r) => {
         setInfo(r);
-        setDest(r.destinations[0]?.path ?? "");
+        setDest(r.destinations[0]?.path ?? r.default_folder ?? "");
       })
       .catch(setErr);
   }, [source]);
@@ -50,12 +110,13 @@ function ApproveDialog({ source, onClose }: { source: Source | null; onClose: ()
           <button className="btn" onClick={onClose}>Cancel</button>
           <button
             className="btn btn-primary"
-            disabled={!info || busy || !info.policy.allowed || (needAck && !ack) || (!info.ollama_model && !dest) || info.needs_token}
+            disabled={!info || busy || !info.policy.allowed || (needAck && !ack) || (!info.ollama_model && (!dest.trim() || (destCheck !== null && !destCheck.ok))) || info.needs_token}
             onClick={async () => {
               setBusy(true);
               try {
                 await api("/downloads", { body: { ...source, dest_folder: dest, approve: true, acknowledge_third_party: ack } });
                 qc.invalidateQueries({ queryKey: ["downloads"] });
+                qc.invalidateQueries({ queryKey: ["folders"] });
                 toast.success("Download started");
                 onClose();
               } catch (e) {
@@ -102,20 +163,7 @@ function ApproveDialog({ source, onClose }: { source: Source | null; onClose: ()
           )}
           {info.note && <Notice>{info.note}</Notice>}
           {!info.ollama_model && (
-            <Field label="Save to" hint="Only registered model folders or the ReelForge models folder are allowed. Existing files are never overwritten.">
-              <div className="space-y-1">
-                {info.destinations.map((d) => (
-                  <label key={d.path} className="flex items-start gap-2 text-xs">
-                    <input type="radio" name="dest" className="mt-0.5" checked={dest === d.path} onChange={() => setDest(d.path)} />
-                    <span>
-                      {d.label}
-                      <span className="muted block font-mono">{d.path}</span>
-                    </span>
-                  </label>
-                ))}
-                <input className="input mt-1 font-mono text-xs" value={dest} onChange={(e) => setDest(e.target.value)} />
-              </div>
-            </Field>
+            <DestinationPicker dest={dest} setDest={setDest} suggestions={info.destinations} totalBytes={info.total_bytes} onCheck={setDestCheck} />
           )}
           {!info.policy.allowed && <Notice tone="warning" title="Blocked by your settings">{info.policy.reason}</Notice>}
           {needAck && info.policy.allowed && (

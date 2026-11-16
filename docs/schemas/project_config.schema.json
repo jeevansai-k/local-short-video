@@ -86,6 +86,14 @@
       "title": "Stage Models",
       "type": "object"
     },
+    "model_map": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Per-stage model bindings for this project (script_model, voice_model, keyframes_model, motion_model, caption_model) -> model-registry id; overrides the global map.",
+      "title": "Model Map",
+      "type": "object"
+    },
     "brand": {
       "$ref": "#/$defs/BrandSettings"
     },

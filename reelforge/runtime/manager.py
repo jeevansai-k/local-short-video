@@ -57,7 +57,7 @@ class ModelRuntimeManager:
     def preflight(self, stage: str, backend: Backend) -> dict[str, Any]:
         res: dict[str, Any] = {"stage": stage, "engine": backend.engine, "backend": backend.name,
                                "model": backend.model_label(), "fit": "ok", "warnings": [], "need_gb": None}
-        if backend.engine in ("mock", "none"):
+        if backend.engine == "none":
             return res
         gpu = self.gpu_probe()
         need = backend.vram_estimate_gb()
@@ -129,7 +129,7 @@ class ModelRuntimeManager:
     @contextmanager
     def exclusive(self, stage: str, backend: Backend) -> Iterator[Backend]:
         with self._lock:
-            is_real = backend.engine not in ("mock", "none")
+            is_real = backend.engine != "none"
             if is_real:
                 for note in self.release_others(backend.engine):
                     self.emit("log", note, {"level": "info"})

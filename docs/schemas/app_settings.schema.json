@@ -29,9 +29,28 @@
         },
         "compute_type": {
           "default": "int8",
-          "maxLength": 20,
+          "enum": [
+            "int8",
+            "int8_float16",
+            "float16",
+            "float32"
+          ],
           "title": "Compute Type",
           "type": "string"
+        },
+        "beam_size": {
+          "default": 5,
+          "description": "Beam search width (1 = greedy). Higher = more accurate words, slower.",
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Beam Size",
+          "type": "integer"
+        },
+        "vad_filter": {
+          "default": false,
+          "description": "Silero VAD pre-filter: skips non-speech before decoding.",
+          "title": "Vad Filter",
+          "type": "boolean"
         }
       },
       "title": "AlignStageConfig",
@@ -83,11 +102,8 @@
     "ImageStageConfig": {
       "properties": {
         "backend": {
-          "default": "mock",
-          "enum": [
-            "mock",
-            "comfyui"
-          ],
+          "const": "comfyui",
+          "default": "comfyui",
           "title": "Backend",
           "type": "string"
         },
@@ -172,9 +188,8 @@
     "LLMStageConfig": {
       "properties": {
         "backend": {
-          "default": "mock",
+          "default": "ollama",
           "enum": [
-            "mock",
             "ollama",
             "openai_compat"
           ],
@@ -190,6 +205,7 @@
         },
         "num_ctx": {
           "default": 4096,
+          "description": "Context window in tokens (KV-cache VRAM grows linearly).",
           "maximum": 32768,
           "minimum": 1024,
           "title": "Num Ctx",
@@ -197,6 +213,7 @@
         },
         "temperature": {
           "default": 0.8,
+          "description": "Softmax temperature.",
           "maximum": 2.0,
           "minimum": 0.0,
           "title": "Temperature",
@@ -204,6 +221,7 @@
         },
         "max_tokens": {
           "default": 2048,
+          "description": "Maximum generated tokens (num_predict).",
           "maximum": 8192,
           "minimum": 256,
           "title": "Max Tokens",
@@ -211,6 +229,78 @@
         }
       },
       "title": "LLMStageConfig",
+      "type": "object"
+    },
+    "StageModelMap": {
+      "description": "Which registered model runs each pipeline stage (values are model-registry ids).\n\n``None`` leaves the stage on whatever the advanced stage settings say. For\n``motion_model`` and ``caption_model`` the sentinel ``\"none\"`` explicitly disables the AI\nstage (Ken Burns motion / script-derived caption timing).",
+      "properties": {
+        "script_model": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Script Model"
+        },
+        "voice_model": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Voice Model"
+        },
+        "keyframes_model": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Keyframes Model"
+        },
+        "motion_model": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Motion Model"
+        },
+        "caption_model": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Caption Model"
+        }
+      },
+      "title": "StageModelMap",
       "type": "object"
     },
     "StageModels": {
@@ -237,9 +327,8 @@
     "TTSStageConfig": {
       "properties": {
         "backend": {
-          "default": "mock",
+          "default": "kokoro_onnx",
           "enum": [
-            "mock",
             "kokoro_onnx",
             "piper"
           ],
@@ -268,6 +357,7 @@
         },
         "use_gpu": {
           "default": false,
+          "description": "ONNX Runtime CUDAExecutionProvider instead of CPUExecutionProvider.",
           "title": "Use Gpu",
           "type": "boolean"
         },
@@ -287,7 +377,6 @@
           "default": "none",
           "enum": [
             "none",
-            "mock",
             "comfyui"
           ],
           "title": "Backend",
@@ -354,15 +443,6 @@
     }
   },
   "properties": {
-    "mode": {
-      "default": "mock",
-      "enum": [
-        "mock",
-        "real"
-      ],
-      "title": "Mode",
-      "type": "string"
-    },
     "default_profile": {
       "default": "safe",
       "enum": [
@@ -418,14 +498,34 @@
     "comfyui": {
       "$ref": "#/$defs/ComfyUISettings"
     },
-    "encoder": {
-      "default": "libx264",
+    "video_codec": {
+      "default": "h264",
       "enum": [
-        "libx264",
-        "h264_nvenc"
+        "h264",
+        "hevc"
       ],
-      "title": "Encoder",
+      "title": "Video Codec",
       "type": "string"
+    },
+    "encode_backend": {
+      "default": "auto",
+      "enum": [
+        "auto",
+        "nvenc",
+        "vaapi",
+        "videotoolbox",
+        "cpu"
+      ],
+      "title": "Encode Backend",
+      "type": "string"
+    },
+    "encode_min_free_vram_mb": {
+      "default": 1024,
+      "description": "Below this much free VRAM the NVENC session is not started.",
+      "maximum": 8192,
+      "minimum": 256,
+      "title": "Encode Min Free Vram Mb",
+      "type": "integer"
     },
     "x264_preset": {
       "default": "medium",
@@ -443,6 +543,7 @@
     },
     "crf": {
       "default": 20,
+      "description": "Quality target: CRF (x264/x265), CQ (NVENC), QP (VAAPI).",
       "maximum": 32,
       "minimum": 14,
       "title": "Crf",
@@ -450,11 +551,33 @@
     },
     "ffmpeg_threads": {
       "default": 0,
-      "description": "0 = automatic (CPU cores - 2).",
+      "description": "CPU encoder threads. 0 = automatic (CPU cores - 2).",
       "maximum": 64,
       "minimum": 0,
       "title": "Ffmpeg Threads",
       "type": "integer"
+    },
+    "audio_bitrate_kbps": {
+      "default": 192,
+      "maximum": 320,
+      "minimum": 96,
+      "title": "Audio Bitrate Kbps",
+      "type": "integer"
+    },
+    "loudness_lufs": {
+      "default": -14.0,
+      "description": "EBU R128 integrated loudness target.",
+      "maximum": -9.0,
+      "minimum": -23.0,
+      "title": "Loudness Lufs",
+      "type": "number"
+    },
+    "true_peak_db": {
+      "default": -1.5,
+      "maximum": -0.5,
+      "minimum": -3.0,
+      "title": "True Peak Db",
+      "type": "number"
     },
     "active_project": {
       "anyOf": [
@@ -482,6 +605,9 @@
     },
     "stage_models": {
       "$ref": "#/$defs/StageModels"
+    },
+    "model_map": {
+      "$ref": "#/$defs/StageModelMap"
     }
   },
   "title": "AppSettings",

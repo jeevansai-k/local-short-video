@@ -37,10 +37,11 @@ Check the environment any time:
 .venv\Scripts\python scripts\doctor.py
 ```
 
-## 3. First run in mock mode
+## 3. First run
 
-ReelForge starts in **Mock mode**: no AI models, but the whole workflow works and FFmpeg renders a real
-MP4. Follow [MOCK_MODE.md](MOCK_MODE.md) to try every feature in about 10 minutes.
+ReelForge runs real models only. After the first start, open **Settings** to see the system check and which hardware
+video encoders FFmpeg can use (NVENC on NVIDIA). Then add models ([MODELS.md](MODELS.md)) and bind one per stage in
+**Models → Workflow models** ([WORKFLOW_AND_ENCODING.md](WORKFLOW_AND_ENCODING.md)).
 
 ## 4. Optional packages for real local models
 

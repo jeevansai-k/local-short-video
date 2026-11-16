@@ -4,12 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useEvents } from "../api/events";
-import { useBackends, useFolders, useModels, useRecommendations, useSettings, useStages, useTemplates } from "../api/hooks";
-import type { DetectedModel, StageModels, Template } from "../api/types";
+import { useBackends, useFolders, useModels, useRecommendations, useStages, useTemplates, useWorkflow } from "../api/hooks";
+import type { DetectedModel, ModelMapKey, StageModels, Template } from "../api/types";
 import { FolderBrowser } from "../components/FolderBrowser";
 import { ErrorCallout, Notice, useToast } from "../components/feedback";
 import { Badge, Card, EmptyState, Field, Select, Spinner, Tabs, Toggle, cx } from "../components/ui";
 import { bytes } from "../lib/format";
+import WorkflowTab from "./WorkflowTab";
 
 const KIND_LABEL: Record<string, string> = {
   llm: "LLM", tts: "TTS", image: "Image", video: "Video", stt: "Speech-to-text", vae: "VAE", text_encoder: "Text encoder",
@@ -139,8 +140,8 @@ function DetectedTab() {
         ) : list.length === 0 ? (
           <div className="p-5">
             <EmptyState title="No models found" icon={<Cpu className="size-8" />}>
-              Add the folders where your models live (ComfyUI models, Ollama models, Kokoro/Piper voices…). Without models, Mock mode keeps everything testable.
-              Tip: run <span className="kbd">python scripts/make_fake_model_library.py</span> to create a tiny fake library for testing this page.
+              Add the folders where your models live (ComfyUI <span className="kbd">models/</span>, Ollama store, Kokoro / Piper voices, faster-whisper folders) or download
+              one in <Link className="underline" to="/downloads">Downloads</Link> — finished downloads are registered and indexed automatically.
             </EmptyState>
           </div>
         ) : (
@@ -188,7 +189,8 @@ function DetectedTab() {
                                 const r = await api<{ note: string }>(`/models/${m.id}/use`, { body: {} });
                                 qc.invalidateQueries({ queryKey: ["stages"] });
                                 qc.invalidateQueries({ queryKey: ["voices"] });
-                                toast.success(`Assigned ${m.name}`, r.note || "See the Stage assignment tab.");
+                                qc.invalidateQueries({ queryKey: ["workflow"] });
+                                toast.success(`Assigned ${m.name}`, r.note || "See the Workflow models tab.");
                               } catch (e) {
                                 toast.error(e);
                               }
@@ -210,11 +212,11 @@ function DetectedTab() {
   );
 }
 
-function SlotInput({ value, onChange, options, placeholder }: { value: string; onChange: (v: string) => void; options: string[] | null | undefined; placeholder?: string }) {
+function SlotInput({ value, onChange, options, placeholder, disabled }: { value: string; onChange: (v: string) => void; options: string[] | null | undefined; placeholder?: string; disabled?: boolean }) {
   const id = useMemo(() => `dl-${Math.random().toString(36).slice(2)}`, []);
   return (
     <>
-      <input className="input font-mono text-xs" list={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+      <input className="input font-mono text-xs" list={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
       <datalist id={id}>{(options ?? []).map((o) => <option key={o} value={o} />)}</datalist>
     </>
   );
@@ -225,7 +227,7 @@ function StagesTab() {
   const templates = useTemplates();
   const models = useModels();
   const backends = useBackends();
-  const settings = useSettings();
+  const workflow = useWorkflow();
   const toast = useToast();
   const qc = useQueryClient();
   const [scope, setScope] = useState<"global" | "project">("global");
@@ -238,8 +240,9 @@ function StagesTab() {
     try {
       await api(`/models/stages/${stage}`, { method: "PUT", body: { config: draft[stage], scope, project: stages.data!.project, replace: scope === "global" } });
       qc.invalidateQueries({ queryKey: ["stages"] });
+      qc.invalidateQueries({ queryKey: ["workflow"] });
       qc.invalidateQueries({ queryKey: ["voices"] });
-      toast.success(`${stage.toUpperCase()} settings saved`, scope === "project" ? `Override for project ${stages.data!.project}` : undefined);
+      toast.success(`${stage.toUpperCase()} parameters saved`, scope === "project" ? `Override for project ${stages.data!.project}` : undefined);
     } catch (e) {
       toast.error(e);
     }
@@ -251,10 +254,24 @@ function StagesTab() {
   const detectedOllama = detected.filter((m) => m.format === "ollama").map((m) => m.name);
   const tpls = templates.data?.templates ?? [];
   const tplFor = (id: string): Template | undefined => tpls.find((t) => t.id === id);
+  const mapped = (k: ModelMapKey) => workflow.data?.effective_map?.[k] ?? null;
+  const mappedName = (k: ModelMapKey) => {
+    const id = mapped(k);
+    if (!id) return null;
+    if (id === "none") return "none";
+    return workflow.data?.stages.find((s) => s.key === k)?.options.find((o) => o.id === id)?.name ?? id;
+  };
+  const lockNote = (k: ModelMapKey) =>
+    mapped(k) ? (
+      <Notice className="mb-3">
+        The model for this stage is set in <b>Workflow models</b>: <b>{mappedName(k)}</b>. The backend, model file and template slots below are filled from it when a job starts;
+        only the parameters on this card apply.
+      </Notice>
+    ) : null;
   const saveBtn = (stage: keyof StageModels) => (
     <button className="btn btn-primary btn-sm" onClick={() => save(stage)}>Save</button>
   );
-  const templateSlots = (which: "image" | "video") => {
+  const templateSlots = (which: "image" | "video", locked: boolean) => {
     const t = tplFor(draft[which].template);
     if (!t) return <Notice tone="warning">Template not found.</Notice>;
     return (
@@ -266,10 +283,11 @@ function StagesTab() {
         )}
         <div className="grid gap-3 sm:grid-cols-2">
           {Object.entries(t.required_models).map(([slot, meta]) => (
-            <Field key={slot} label={meta.label ?? slot} hint={`ComfyUI/models/${meta.folder}`}>
+            <Field key={slot} label={`${meta.label ?? slot} — ${meta.node}.${meta.input}`} hint={`File in ComfyUI/models/${meta.folder}/`}>
               <SlotInput
                 value={draft[which].models[slot] ?? ""}
                 placeholder={meta.default}
+                disabled={locked && slot !== "vae_name" && !slot.startsWith("clip")}
                 options={t.model_options?.[slot] ?? detected.filter((m) => m.comfy).map((m) => m.comfy!.name)}
                 onChange={(v) => set(which, { models: { ...draft[which].models, [slot]: v } } as any)}
               />
@@ -279,107 +297,135 @@ function StagesTab() {
       </div>
     );
   };
-  const mode = settings.data?.settings.mode;
+  const range = (label: string, value: number, min: number, max: number, step: number, onChange: (n: number) => void, hint: string, fmt: (n: number) => string = String) => (
+    <Field label={`${label}: ${fmt(value)}`} hint={hint}>
+      <input type="range" min={min} max={max} step={step} className="w-full accent-violet-600" value={value} onChange={(e) => onChange(Number(e.target.value))} />
+    </Field>
+  );
+  const num = (value: number | null, onChange: (n: number | null) => void, min: number, max: number, step = 1, placeholder = "template default") => (
+    <input className="input" type="number" min={min} max={max} step={step} value={value ?? ""} placeholder={placeholder} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} />
+  );
   return (
     <div className="space-y-5">
-      {mode === "mock" && (
-        <Notice tone="warning" title="Mock mode is on">
-          These selections are saved now and used once you switch to real models in <Link className="underline" to="/settings">Settings</Link>.
-        </Notice>
-      )}
       <div className="flex flex-wrap items-center gap-3">
         <Tabs value={scope} onChange={setScope} items={[{ id: "global", label: "All projects" }, { id: "project", label: `Only project: ${stages.data.project ?? "—"}` }]} />
-        <span className="muted text-xs">Project overrides win over the global choice.</span>
+        <span className="muted text-xs">Project overrides win over the global values. Choose the model files in <b>Workflow models</b>.</span>
       </div>
-      {!templates.data?.comfyui_reachable && <Notice>ComfyUI is not running, so model lists come from your scanned folders. Start ComfyUI to see exactly which files it can load.</Notice>}
+      {!templates.data?.comfyui_reachable && <Notice>ComfyUI is not running, so the slot lists come from your scanned folders. Start ComfyUI to see exactly which files it can load.</Notice>}
 
-      <Card title="1 · Script writer (LLM)" actions={saveBtn("llm")}>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Backend">
-            <Select value={draft.llm.backend} onChange={(v) => set("llm", { backend: v as any })} options={[{ value: "mock", label: "Mock (no model)" }, { value: "ollama", label: "Ollama" }, { value: "openai_compat", label: "OpenAI-compatible server (LM Studio, llama.cpp)" }]} />
+      <Card title="1 · Script writer (LLM)" subtitle="Structured JSON output, up to 3 repair attempts per script." actions={saveBtn("llm")}>
+        {lockNote("script_model")}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <Field label="Inference server" hint="Ollama: /api/chat with JSON-schema constrained decoding and keep_alive 0 unload. OpenAI-compatible: /v1/chat/completions; its model cannot be unloaded over the API.">
+            <Select value={draft.llm.backend} disabled={!!mapped("script_model")} onChange={(v) => set("llm", { backend: v as any })} options={[{ value: "ollama", label: "Ollama (/api/chat)" }, { value: "openai_compat", label: "OpenAI-compatible (/v1/chat/completions)" }]} />
           </Field>
-          <Field label="Model" hint={draft.llm.backend === "ollama" ? "6 GB tip: qwen3:4b or llama3.2:3b" : "Leave empty to use the server's loaded model"}>
-            <SlotInput value={draft.llm.model} onChange={(v) => set("llm", { model: v })} options={[...new Set([...ollamaModels, ...detectedOllama])]} placeholder="qwen3:4b" />
+          <Field label="Ollama model tag" hint={draft.llm.backend === "ollama" ? "6 GB: qwen3:4b (Q4_K_M ≈ 2.5 GB weights) or llama3.2:3b (≈ 2.0 GB). Empty = server's loaded model for OpenAI-compatible." : "Empty = whatever the server has loaded."}>
+            <SlotInput disabled={!!mapped("script_model")} value={draft.llm.model} onChange={(v) => set("llm", { model: v })} options={[...new Set([...ollamaModels, ...detectedOllama])]} placeholder="qwen3:4b" />
           </Field>
-          <Field label={`Context: ${draft.llm.num_ctx}`}>
-            <input type="range" min={2048} max={16384} step={1024} className="w-full accent-violet-600" value={draft.llm.num_ctx} onChange={(e) => set("llm", { num_ctx: Number(e.target.value) })} />
+          <Field label="Max new tokens (num_predict, 256–8192)" hint="Hard cap on the generated script. ≈ 110 tokens per scene plus metadata; 2048 covers 12 scenes.">
+            <input className="input" type="number" min={256} max={8192} step={128} value={draft.llm.max_tokens} onChange={(e) => set("llm", { max_tokens: Number(e.target.value) })} />
           </Field>
-          <Field label={`Creativity: ${draft.llm.temperature.toFixed(1)}`}>
-            <input type="range" min={0} max={1.5} step={0.1} className="w-full accent-violet-600" value={draft.llm.temperature} onChange={(e) => set("llm", { temperature: Number(e.target.value) })} />
-          </Field>
+          {range("Context window (num_ctx, tokens)", draft.llm.num_ctx, 2048, 16384, 1024, (n) => set("llm", { num_ctx: n }),
+            "KV-cache memory = 2 × layers × ctx × kv_heads × head_dim × 2 B (FP16). 4096 is enough for a 60 s script; every +4096 adds roughly 0.3–0.6 GB on a 4B model.")}
+          {range("Temperature (softmax, 0.0–2.0)", draft.llm.temperature, 0, 2, 0.05, (n) => set("llm", { temperature: n }),
+            "0.0 = greedy/deterministic · 0.6–0.9 = creative but coherent (default 0.8) · above 1.2 the JSON often breaks and costs repair attempts.", (n) => n.toFixed(2))}
         </div>
       </Card>
 
-      <Card title="2 · Voiceover (TTS)" actions={saveBtn("tts")}>
+      <Card title="2 · Voiceover (TTS)" subtitle="Narration is synthesised per scene so a single scene can be re-spoken; the final mix is 48 kHz stereo AAC." actions={saveBtn("tts")}>
+        {lockNote("voice_model")}
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Backend">
-            <Select value={draft.tts.backend} onChange={(v) => set("tts", { backend: v as any })} options={[{ value: "mock", label: "Mock (tone speech)" }, { value: "kokoro_onnx", label: "Kokoro (ONNX, CPU, 0 VRAM)" }, { value: "piper", label: "Piper (CPU)" }]} />
+          <Field label="Engine" hint="Kokoro v1.0: ONNX Runtime in-process, 24 kHz mono, word-level timestamps for caption sync. Piper: external CLI process, per-voice sample rate (16 or 22.05 kHz), no word timings (estimated).">
+            <Select value={draft.tts.backend} disabled={!!mapped("voice_model")} onChange={(v) => set("tts", { backend: v as any })} options={[{ value: "kokoro_onnx", label: "Kokoro v1.0 (ONNX Runtime, 24 kHz)" }, { value: "piper", label: "Piper (ONNX CLI, 16/22.05 kHz)" }]} />
           </Field>
-          <Field label="Default voice" hint="Each story's brief can pick its own voice.">
+          <Field label="Default voice id" hint="Kokoro ids: af_heart, af_bella, am_michael, bf_emma… A story's brief can override it. Piper has one voice per model file.">
             <input className="input" value={draft.tts.default_voice} onChange={(e) => set("tts", { default_voice: e.target.value })} placeholder="af_heart" />
           </Field>
-          <Field label={draft.tts.backend === "piper" ? "Piper voice (.onnx)" : "Kokoro model (kokoro-v1.0.onnx)"} className="sm:col-span-2">
-            <SlotInput value={draft.tts.model_path} onChange={(v) => set("tts", { model_path: v })} options={[...byFamily("kokoro"), ...byFamily("piper")]} placeholder="C:\models\tts\kokoro\kokoro-v1.0.onnx" />
+          <Field label={draft.tts.backend === "piper" ? "Piper voice file (.onnx + .onnx.json)" : "Kokoro model file (kokoro-v1.0.onnx, ≈ 0.3 GB)"} className="sm:col-span-2">
+            <SlotInput disabled={!!mapped("voice_model")} value={draft.tts.model_path} onChange={(v) => set("tts", { model_path: v })} options={[...byFamily("kokoro"), ...byFamily("piper")]} placeholder="C:\models\tts\kokoro\kokoro-v1.0.onnx" />
           </Field>
           {draft.tts.backend !== "piper" && (
-            <Field label="Kokoro voices file (voices-v1.0.bin)" className="sm:col-span-2">
+            <Field label="Kokoro voice pack (voices-v1.0.bin)" className="sm:col-span-2">
               <SlotInput value={draft.tts.voices_path} onChange={(v) => set("tts", { voices_path: v })} options={detected.filter((m) => m.details?.voices_file).map((m) => m.details.voices_file)} />
             </Field>
           )}
-          <Toggle checked={draft.tts.use_gpu} onChange={(v) => set("tts", { use_gpu: v })} label="Use GPU" hint="Off is recommended: CPU is fast enough and keeps VRAM free." />
+          <Toggle checked={draft.tts.use_gpu} onChange={(v) => set("tts", { use_gpu: v })} label={draft.tts.use_gpu ? "ONNX Runtime provider: CUDAExecutionProvider" : "ONNX Runtime provider: CPUExecutionProvider (0 GB VRAM)"} hint="CUDA needs onnxruntime-gpu and takes VRAM from the image / video models; CPU keeps all VRAM free and is the recommended setting on 6 GB." />
         </div>
       </Card>
 
-      <Card title="3 · Keyframe images" actions={saveBtn("image")}>
+      <Card title="3 · Keyframe images (diffusion)" subtitle="Resolution comes from the quality profile (safe: 576×1024, multiples of 16/32 as the model requires)." actions={saveBtn("image")}>
+        {lockNote("keyframes_model")}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Backend">
-            <Select value={draft.image.backend} onChange={(v) => set("image", { backend: v as any })} options={[{ value: "mock", label: "Mock (placeholders)" }, { value: "comfyui", label: "ComfyUI" }]} />
+          <Field label="Engine" hint="ComfyUI HTTP + WebSocket API, workflow templates patched per scene.">
+            <Select value={draft.image.backend} disabled onChange={() => undefined} options={[{ value: "comfyui", label: "ComfyUI (127.0.0.1:8188)" }]} />
           </Field>
-          <Field label="Workflow template" className="sm:col-span-3">
-            <Select value={draft.image.template} onChange={(v) => set("image", { template: v })} options={tpls.filter((t) => t.kind === "image").map((t) => ({ value: t.id, label: `${t.title}${t.vram_gb ? ` (~${t.vram_gb} GB)` : ""}` }))} />
+          <Field label="Workflow template" className="sm:col-span-3" hint="Defaults — FLUX schnell GGUF: 4 steps, CFG 1.0, euler/simple · SDXL-Lightning: 4 steps, CFG 1.5, euler/sgm_uniform · SD 1.5: 25 steps, CFG 7.0, dpmpp_2m/karras.">
+            <Select value={draft.image.template} disabled={!!mapped("keyframes_model")} onChange={(v) => set("image", { template: v })} options={tpls.filter((t) => t.kind === "image").map((t) => ({ value: t.id, label: `${t.title}${t.vram_gb ? ` (≈ ${t.vram_gb} GB VRAM)` : ""}` }))} />
           </Field>
         </div>
-        {draft.image.backend === "comfyui" && (
+        <div className="mt-4 space-y-3">
+          {templateSlots("image", !!mapped("keyframes_model"))}
+          <div className="grid gap-3 sm:grid-cols-4">
+            <Field label="Sampling steps (1–150)" hint="Empty = template default. Time scales linearly with steps; distilled models (Schnell, Lightning) need 4–8.">
+              {num(draft.image.steps, (n) => set("image", { steps: n }), 1, 150)}
+            </Field>
+            <Field label="CFG scale (0–30)" hint="Classifier-free guidance. Distilled models: 1.0–2.0. SDXL/SD 1.5: 5–8. Too high → oversaturated, burnt images.">
+              {num(draft.image.cfg, (n) => set("image", { cfg: n }), 0, 30, 0.1)}
+            </Field>
+            <Field label="Sampler (sampler_name)" hint="e.g. euler, euler_ancestral, dpmpp_2m, dpmpp_sde, uni_pc.">
+              <input className="input" value={draft.image.sampler ?? ""} placeholder="template default" onChange={(e) => set("image", { sampler: e.target.value || null })} />
+            </Field>
+            <Field label="Noise schedule (scheduler)" hint="e.g. simple, normal, karras, sgm_uniform, exponential.">
+              <input className="input" value={draft.image.scheduler ?? ""} placeholder="template default" onChange={(e) => set("image", { scheduler: e.target.value || null })} />
+            </Field>
+          </div>
+        </div>
+      </Card>
+
+      <Card title="4 · AI motion clips (image-to-video, optional)" subtitle="Scenes without AI motion use FFmpeg zoompan Ken Burns (no model, 0 GB VRAM). Clip frame counts must be 4k+1; sizes multiples of 32." actions={saveBtn("video")}>
+        {lockNote("motion_model")}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Engine">
+            <Select value={draft.video.backend} disabled={!!mapped("motion_model")} onChange={(v) => set("video", { backend: v as any })} options={[{ value: "none", label: "None — Ken Burns only" }, { value: "comfyui", label: "ComfyUI (Wan 2.2 TI2V 5B)" }]} />
+          </Field>
+          <Field label="Workflow template" className="sm:col-span-2" hint="Defaults: 20 steps, CFG 5.0, uni_pc/simple, 480×832, 33 frames @ 24 fps, shift 8.0. GGUF variant ≈ 5.5 GB VRAM, fp16/fp8 ≈ 7.5 GB (offloads on 6 GB).">
+            <Select value={draft.video.template} disabled={!!mapped("motion_model")} onChange={(v) => set("video", { template: v })} options={tpls.filter((t) => t.kind === "video").map((t) => ({ value: t.id, label: `${t.title}${t.vram_gb ? ` (≈ ${t.vram_gb} GB VRAM)` : ""}` }))} />
+          </Field>
+          {range("Max AI scenes per reel", draft.video.max_ai_scenes, 0, 10, 1, (n) => set("video", { max_ai_scenes: n }), "Each clip takes minutes on a 6 GB GPU; the rest stay Ken Burns.")}
+        </div>
+        {draft.video.backend === "comfyui" && (
           <div className="mt-4 space-y-3">
-            {templateSlots("image")}
-            <div className="grid gap-3 sm:grid-cols-4">
-              <Field label="Steps (empty = template)"><input className="input" type="number" value={draft.image.steps ?? ""} onChange={(e) => set("image", { steps: e.target.value ? Number(e.target.value) : null })} /></Field>
-              <Field label="CFG"><input className="input" type="number" step="0.1" value={draft.image.cfg ?? ""} onChange={(e) => set("image", { cfg: e.target.value ? Number(e.target.value) : null })} /></Field>
-              <Field label="Sampler"><input className="input" value={draft.image.sampler ?? ""} onChange={(e) => set("image", { sampler: e.target.value || null })} /></Field>
-              <Field label="Scheduler"><input className="input" value={draft.image.scheduler ?? ""} onChange={(e) => set("image", { scheduler: e.target.value || null })} /></Field>
+            {templateSlots("video", !!mapped("motion_model"))}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="Sampling steps (1–100)" hint="Empty = template default (20).">{num(draft.video.steps, (n) => set("video", { steps: n }), 1, 100)}</Field>
+              <Field label="CFG scale (0–20)" hint="Empty = template default (5.0).">{num(draft.video.cfg, (n) => set("video", { cfg: n }), 0, 20, 0.1)}</Field>
+              <Field label="Clip frame rate (8–30 fps)" hint="Wan 2.2 5B is trained at 24 fps; clips are conformed to the reel's 30 fps at assembly.">
+                <input className="input" type="number" min={8} max={30} value={draft.video.fps} onChange={(e) => set("video", { fps: Number(e.target.value) })} />
+              </Field>
             </div>
           </div>
         )}
       </Card>
 
-      <Card title="4 · AI motion clips (optional)" actions={saveBtn("video")} subtitle="Scenes without AI motion use Ken Burns pan & zoom (no model).">
+      <Card title="5 · Caption alignment (ASR)" subtitle="Word-level timing for the karaoke captions. Recognised words are mapped back onto your script text, so spelling always comes from the script." actions={saveBtn("align")}>
+        {lockNote("caption_model")}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Backend">
-            <Select value={draft.video.backend} onChange={(v) => set("video", { backend: v as any })} options={[{ value: "none", label: "None (Ken Burns only)" }, { value: "mock", label: "Mock clips" }, { value: "comfyui", label: "ComfyUI" }]} />
-          </Field>
-          <Field label="Workflow template" className="sm:col-span-2">
-            <Select value={draft.video.template} onChange={(v) => set("video", { template: v })} options={tpls.filter((t) => t.kind === "video").map((t) => ({ value: t.id, label: `${t.title}${t.vram_gb ? ` (~${t.vram_gb} GB)` : ""}` }))} />
-          </Field>
-          <Field label={`Max AI scenes per reel: ${draft.video.max_ai_scenes}`}>
-            <input type="range" min={0} max={10} className="w-full accent-violet-600" value={draft.video.max_ai_scenes} onChange={(e) => set("video", { max_ai_scenes: Number(e.target.value) })} />
-          </Field>
-        </div>
-        {draft.video.backend === "comfyui" && <div className="mt-4">{templateSlots("video")}</div>}
-      </Card>
-
-      <Card title="5 · Caption timing" actions={saveBtn("align")}>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Method">
-            <Select value={draft.align.backend} onChange={(v) => set("align", { backend: v as any })} options={[{ value: "script", label: "Script timing (no model)" }, { value: "faster_whisper", label: "faster-whisper alignment" }]} />
+          <Field label="Method" hint="Script timing uses the word timestamps the TTS reports (Kokoro) or a syllable-weighted estimate (Piper).">
+            <Select value={draft.align.backend} disabled={!!mapped("caption_model")} onChange={(v) => set("align", { backend: v as any })} options={[{ value: "script", label: "TTS / script timing (no ASR model)" }, { value: "faster_whisper", label: "faster-whisper (CTranslate2) alignment" }]} />
           </Field>
           {draft.align.backend === "faster_whisper" && (
             <>
-              <Field label="Model folder" className="sm:col-span-2">
-                <SlotInput value={draft.align.model_path} onChange={(v) => set("align", { model_path: v })} options={byFamily("faster_whisper")} />
+              <Field label="Model folder (model.bin + config.json)" className="sm:col-span-2" hint="base ≈ 145 MB, small ≈ 484 MB on disk.">
+                <SlotInput disabled={!!mapped("caption_model")} value={draft.align.model_path} onChange={(v) => set("align", { model_path: v })} options={byFamily("faster_whisper")} />
               </Field>
-              <Field label="Device">
-                <Select value={draft.align.device} onChange={(v) => set("align", { device: v as any })} options={[{ value: "cpu", label: "CPU (recommended)" }, { value: "cuda", label: "GPU" }]} />
+              <Field label="Execution device" hint="CPU keeps VRAM free (≈ 0 GB). CUDA needs cuDNN / cuBLAS and ≈ 1 GB.">
+                <Select value={draft.align.device} onChange={(v) => set("align", { device: v as any })} options={[{ value: "cpu", label: "CPU" }, { value: "cuda", label: "CUDA GPU (≈ 1 GB VRAM)" }]} />
               </Field>
+              <Field label="Compute type (quantisation)" hint="int8: smallest/fastest on CPU · int8_float16: GPU, about half the VRAM of float16 · float16: GPU, fastest, most VRAM · float32: reference accuracy.">
+                <Select value={draft.align.compute_type} onChange={(v) => set("align", { compute_type: v as any })} options={[{ value: "int8", label: "int8" }, { value: "int8_float16", label: "int8_float16 (GPU)" }, { value: "float16", label: "float16 (GPU)" }, { value: "float32", label: "float32" }]} />
+              </Field>
+              {range("Beam size (1–10)", draft.align.beam_size, 1, 10, 1, (n) => set("align", { beam_size: n }), "1 = greedy decoding (fastest). 5 = default. Larger beams recognise unusual words better but cost roughly linear time.")}
+              <Toggle checked={draft.align.vad_filter} onChange={(v) => set("align", { vad_filter: v })} label="Silero VAD pre-filter" hint="Skips non-speech audio before decoding. Helps with long pauses; can clip very quiet words." />
             </>
           )}
         </div>
@@ -494,24 +540,26 @@ function RecommendedTab() {
 
 export default function Models() {
   const [search, setSearch] = useSearchParams();
-  const tab = (search.get("tab") as "detected" | "stages" | "engines" | "recommended") ?? "detected";
+  const tab = (search.get("tab") as "detected" | "workflow" | "stages" | "engines" | "recommended") ?? "detected";
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Models</h1>
-        <p className="muted text-sm">Find the models already on your computer, pick one per stage, and check the engines.</p>
+        <p className="muted text-sm">Find the models on your computer, bind one model to each pipeline stage, tune each stage's parameters and check the engines.</p>
       </div>
       <Tabs
         value={tab}
         onChange={(v) => setSearch({ tab: v })}
         items={[
           { id: "detected", label: "Detected models" },
-          { id: "stages", label: "Stage assignment" },
+          { id: "workflow", label: "Workflow models" },
+          { id: "stages", label: "Stage parameters" },
           { id: "engines", label: "Engines" },
           { id: "recommended", label: "Recommended for 6 GB" },
         ]}
       />
       {tab === "detected" && <DetectedTab />}
+      {tab === "workflow" && <WorkflowTab />}
       {tab === "stages" && <StagesTab />}
       {tab === "engines" && <EnginesTab />}
       {tab === "recommended" && <RecommendedTab />}

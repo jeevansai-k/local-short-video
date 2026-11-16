@@ -1,7 +1,6 @@
 """Backend interfaces. A backend wraps one model engine for one pipeline stage.
 
 ``engine`` identifies who owns the GPU memory:
-  mock          - nothing loaded
   ollama        - the Ollama server process (unload with keep_alive=0)
   openai_compat - an external server we cannot unload
   comfyui       - the ComfyUI process (unload with POST /free)

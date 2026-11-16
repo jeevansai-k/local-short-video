@@ -1,14 +1,74 @@
-"""Mock keyframes: procedural placeholder images rendered with Pillow."""
+"""Test-only fake speech and keyframe renderers (never imported by the application)."""
 
 from __future__ import annotations
 
+import math
 import random
 import textwrap
+import zlib
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from .fonts import load_font
+from reelforge.media.audio import silence
+from reelforge.media.fonts import load_font
+from reelforge.util.text import count_syllables, trailing_pause_weight, words
+
+# --------------------------------------------------------------- mock speech
+MOCK_VOICES: dict[str, dict[str, float]] = {
+    "mock_narrator": {"pitch": 150.0, "rate": 2.6},
+    "mock_deep": {"pitch": 105.0, "rate": 2.4},
+    "mock_bright": {"pitch": 215.0, "rate": 2.8},
+}
+
+
+def mock_speech(text: str, voice: str = "mock_narrator", speed: float = 1.0,
+                sr: int = 24000) -> tuple[np.ndarray, list[tuple[str, float, float]]]:
+    """Generate soft "speech-like" tone bursts, one per word, with exact word timings.
+
+    Each word lasts ~0.17 s per syllable (adjusted by speed); punctuation adds pauses.
+    The pitch contour rises and falls a little so it sounds like a voice cadence.
+    """
+    cfg = MOCK_VOICES.get(voice, MOCK_VOICES["mock_narrator"])
+    base_pitch = cfg["pitch"]
+    syll_s = 0.16 * (2.6 / cfg["rate"]) / max(0.5, speed)
+    gap_s = 0.055 / max(0.5, speed)
+    pause_unit = 0.16 / max(0.5, speed)
+    chunks: list[np.ndarray] = []
+    timings: list[tuple[str, float, float]] = []
+    t = 0.0
+    rng = np.random.default_rng(zlib.crc32(text.encode("utf-8")))
+    ws = words(text)
+    for i, w in enumerate(ws):
+        dur = max(0.12, count_syllables(w) * syll_s)
+        n = int(dur * sr)
+        tt = np.arange(n) / sr
+        phase_pos = i / max(1, len(ws) - 1)
+        pitch = base_pitch * (1.0 + 0.12 * math.sin(phase_pos * math.pi * 3) + rng.uniform(-0.04, 0.04))
+        vibrato = 1.0 + 0.015 * np.sin(2 * np.pi * 5.5 * tt)
+        tone = (0.55 * np.sin(2 * np.pi * pitch * vibrato * tt)
+                + 0.25 * np.sin(2 * np.pi * 2 * pitch * tt)
+                + 0.12 * np.sin(2 * np.pi * 3 * pitch * tt))
+        # syllable amplitude modulation + smooth attack/decay envelope
+        syl = max(1, count_syllables(w))
+        am = 0.65 + 0.35 * np.abs(np.sin(np.pi * syl * tt / dur))
+        env = np.minimum(1.0, np.minimum(tt / 0.02, (dur - tt) / 0.04))
+        burst = (0.22 * tone * am * np.clip(env, 0, 1)).astype(np.float32)
+        timings.append((w, round(t, 3), round(t + dur, 3)))
+        chunks.append(burst)
+        t += dur
+        pause = gap_s + pause_unit * trailing_pause_weight(w)
+        if i < len(ws) - 1:
+            chunks.append(silence(pause, sr))
+            t += len(chunks[-1]) / sr
+    samples = np.concatenate(chunks) if chunks else silence(0.5, sr)
+    return samples.astype(np.float32), timings
+
+
+
+
+# ----------------------------------------------------------- fake keyframes
 
 
 def _lerp(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[int, int, int]:

@@ -162,7 +162,7 @@ class Worker:
             return False
         if app.recycle_worker is not None:
             return bool(app.recycle_worker)
-        return app.mode == "real"
+        return True  # real models: exit after each job so every byte of GPU memory is returned
 
 
 def main(argv: list[str] | None = None) -> int:

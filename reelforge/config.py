@@ -38,7 +38,6 @@ class Settings(BaseSettings):
 
     autostart_worker: bool = True
     recycle_worker: bool | None = None
-    mock_delay_scale: float = Field(1.0, ge=0.0, le=10.0)
 
     offline: bool = False
     allow_remote_backends: bool = False

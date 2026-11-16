@@ -11,6 +11,8 @@ from typing import Any
 from PIL import Image
 
 from ...errors import ModelNotConfigured, ReelForgeError
+from ...media import encoders as enc_mod
+from ...media.assemble import CPU_H264
 from ...media.ffmpeg import FFmpegInfo, run_ffmpeg
 from ..base import CancelFn, ImageBackend, ProgressFn, VideoBackend, _never, _noop_progress
 from .client import ComfyUIClient, ComfyUIError
@@ -104,9 +106,19 @@ class ComfyUIImage(_ComfyBase, ImageBackend):
 class ComfyUIVideo(_ComfyBase, VideoBackend):
     name = "comfyui"
 
-    def __init__(self, *args: Any, ffmpeg: FFmpegInfo, **kw: Any) -> None:
+    def __init__(self, *args: Any, ffmpeg: FFmpegInfo, encoder_planner: Any = None, **kw: Any) -> None:
         super().__init__(*args, **kw)
         self.ffmpeg = ffmpeg
+        self.encoder_planner = encoder_planner  # codec -> EncoderChoice, decided from live VRAM
+
+    def _clip_encoder(self):
+        """The video model is still resident here, so VRAM is usually scarce: the planner decides GPU vs CPU."""
+        return self.encoder_planner("h264") if self.encoder_planner else CPU_H264
+
+    @staticmethod
+    def _encode_tail(choice, tmp_out: Path) -> list[str]:
+        vf = ["-vf", enc_mod.filter_tail(choice)] if choice.api == "vaapi" else []
+        return [*vf, *enc_mod.video_args(choice, crf=16, preset="veryfast", intermediate=True), str(tmp_out)]
 
     def animate(self, *, image_path: Path, prompt: str, negative: str, width: int, height: int, frames: int,
                 fps: int, seed: int, out_path: Path, on_progress: ProgressFn = _noop_progress,
@@ -125,14 +137,15 @@ class ComfyUIVideo(_ComfyBase, VideoBackend):
                               key=lambda f: f["filename"])
         out_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_out = out_path.with_name(out_path.stem + ".part.mp4")
+        choice = self._clip_encoder()
+        pre = enc_mod.pre_input_args(choice)
         with tempfile.TemporaryDirectory(prefix="rf_clip_") as td:
             tdp = Path(td)
             if videos:
                 v = videos[0]
                 src = tdp / Path(v["filename"]).name
                 src.write_bytes(self.client.view(v["filename"], v.get("subfolder", ""), v.get("type", "output")))
-                args = ["-i", str(src), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
-                        "-pix_fmt", "yuv420p", str(tmp_out)]
+                args = [*pre, "-i", str(src), "-an", *self._encode_tail(choice, tmp_out)]
             elif frames_files:
                 for i, f in enumerate(frames_files):
                     (tdp / f"f_{i:05d}.png").write_bytes(
@@ -141,8 +154,8 @@ class ComfyUIVideo(_ComfyBase, VideoBackend):
                         from ...errors import JobCancelled
 
                         raise JobCancelled()
-                args = ["-framerate", str(self.template.fps or fps), "-i", str(tdp / "f_%05d.png"),
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", str(tmp_out)]
+                args = [*pre, "-framerate", str(self.template.fps or fps), "-i", str(tdp / "f_%05d.png"),
+                        *self._encode_tail(choice, tmp_out)]
             else:
                 raise ComfyUIError("The video workflow finished but produced no frames or video file.")
             run_ffmpeg(self.ffmpeg.ffmpeg, args, cancel_check=cancel)
@@ -151,4 +164,5 @@ class ComfyUIVideo(_ComfyBase, VideoBackend):
         if not out_path.is_file():
             raise ReelForgeError("Clip encoding failed.", code="video_failed")
         return {"frames": len(frames_files) or frames, "fps": self.template.fps or fps, "width": width,
-                "height": height, "seed": seed, "prompt_id": pid, "template": self.template.id}
+                "height": height, "seed": seed, "prompt_id": pid, "template": self.template.id,
+                "encoder": choice.label}

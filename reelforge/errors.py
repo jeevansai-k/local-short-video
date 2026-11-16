@@ -28,7 +28,7 @@ TROUBLESHOOTING: dict[str, list[str]] = {
         "Check its base URL in Settings (it usually ends with /v1).",
     ],
     "model_not_configured": [
-        "Open Models → Stage assignment and pick a model for this stage, or switch the stage backend to Mock.",
+        "Open Models → Stage assignment and pick a model for this stage, or assign a model in the Models page.",
     ],
     "model_missing": [
         "Open Models → Detected models and check that the model folder is added and scanned.",
@@ -55,7 +55,7 @@ TROUBLESHOOTING: dict[str, list[str]] = {
     ],
     "tts_failed": [
         "Check the TTS model files in Models → Stage assignment (Kokoro needs both the .onnx and the voices .bin file).",
-        "Try another voice, or switch the TTS backend to Mock to test the rest of the pipeline.",
+        "Try another voice or another voice model.",
     ],
     "download_blocked": [
         "Enable model downloads in Settings (and third-party sources if the source is not official).",
@@ -148,6 +148,11 @@ class FFmpegError(ReelForgeError):
 class DownloadError(ReelForgeError):
     code = "download_failed"
     status = 400
+
+
+class DiskFull(DownloadError):
+    code = "disk_full"
+    status = 507
 
 
 class JobControl(Exception):  # noqa: N818 - control-flow signal, not an error

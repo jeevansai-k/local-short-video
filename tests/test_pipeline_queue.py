@@ -79,7 +79,7 @@ def run_until_idle(runner: PipelineRunner, queue: JobQueue) -> str:
 
 
 @needs_ffmpeg
-def test_full_mock_pipeline_resume_and_regenerate(env, db, queue, projects) -> None:
+def test_full_pipeline_resume_and_regenerate(env, db, queue, projects, fake_backends) -> None:
     slug, sid = make_story(projects, music={"enabled": True, "track": "builtin:dark_drone"})
     runner = PipelineRunner(env, db, queue, projects)
     store = projects.stories(slug)
@@ -123,7 +123,7 @@ def test_full_mock_pipeline_resume_and_regenerate(env, db, queue, projects) -> N
     assert (paths.logs / "pipeline.log").is_file() and (paths.logs / "events.jsonl").is_file()
 
 
-def test_auto_approve_and_cancel(env, db, queue, projects, monkeypatch) -> None:
+def test_auto_approve_and_cancel(env, db, queue, projects, fake_backends) -> None:
     slug, sid = make_story(projects, auto_approve=True)
     runner = PipelineRunner(env, db, queue, projects)
     job = queue.enqueue(slug, sid, "pipeline", {"until_stage": "timing"})

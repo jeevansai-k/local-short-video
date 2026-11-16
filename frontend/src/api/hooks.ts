@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import type {
-  AppSettings, CatalogEntry, DetectedModel, DoctorCheck, DownloadRow, EnvInfo, Hardware, Job, JobEvent, ModelFolder,
-  ProjectConfig, ProjectSummary, ScanStatus, StageModels, StoryDetail, StorySummary, SystemInfo, Template,
+  AppSettings, CatalogEntry, DetectedModel, DoctorCheck, DownloadRow, EncodersReport, EnvInfo, Hardware, Job, JobEvent,
+  ModelFolder, ProjectConfig, ProjectSummary, ScanStatus, StageModels, StoryDetail, StorySummary, SystemInfo, Template,
+  Workflow,
 } from "./types";
 
 export const useSystemInfo = () => useQuery({ queryKey: ["system-info"], queryFn: () => api<SystemInfo>("/system/info"), staleTime: 60_000 });
@@ -61,7 +62,7 @@ export const useStages = () =>
   useQuery({
     queryKey: ["stages"],
     queryFn: () =>
-      api<{ mode: string; global: StageModels; project: string | null; project_overrides: Record<string, any>; effective: StageModels }>("/models/stages"),
+      api<{ global: StageModels; model_map: Record<string, string | null>; project: string | null; project_overrides: Record<string, any>; effective: StageModels }>("/models/stages"),
   });
 
 export const useTemplates = () =>
@@ -89,3 +90,8 @@ export const usePresets = () => useQuery({ queryKey: ["presets"], queryFn: () =>
 
 export const useTemplatesForBrief = (project?: string | null) =>
   useQuery({ queryKey: ["brief-templates", project], enabled: !!project, queryFn: () => api<{ name: string; brief: any }[]>(`/projects/${project}/brief-templates`) });
+
+export const useWorkflow = () => useQuery({ queryKey: ["workflow"], queryFn: () => api<Workflow>("/models/workflow") });
+
+export const useEncoders = () =>
+  useQuery({ queryKey: ["encoders"], queryFn: () => api<EncodersReport>("/system/encoders"), staleTime: 15_000 });

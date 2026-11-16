@@ -14,10 +14,12 @@ from reelforge.media.assemble import (
     final_args,
     segment_args,
 )
+from reelforge.media.encoders import EncoderChoice
 from reelforge.media.kenburns import still_filter, zoompan_exprs
 from reelforge.schemas.brief import CaptionSettings
 from reelforge.schemas.state import WordTiming
 from reelforge.util.timefmt import ass_time, srt_time
+from tests.support.fake_media import mock_speech, render_mock_keyframe
 
 from .conftest import needs_ffmpeg
 
@@ -90,12 +92,12 @@ def test_segment_and_final_args(tmp_path: Path) -> None:
     assert "loudnorm=I=-14.0" in graph
     assert fa[-1] == "final/r.mp4" and "+faststart" in fa
     nv = final_args(root, video=root / "v.mp4", narration=root / "n.wav", out=root / "o.mp4", duration=5, width=1080,
-                    height=1920, enc=EncodeSettings(encoder="h264_nvenc"))
+                    height=1920, enc=EncodeSettings(choice=EncoderChoice("h264_nvenc", "h264", "nvenc", True, "GPU [NVENC]", "t")))
     assert "h264_nvenc" in nv and "sidechaincompress" not in nv[nv.index("-filter_complex") + 1]
 
 
-def test_wav_roundtrip_and_mock_speech(tmp_path: Path) -> None:
-    samples, words = audio.mock_speech("Hello brave new world. Again!", voice="mock_deep")
+def test_wav_roundtrip_and_fake_speech(tmp_path: Path) -> None:
+    samples, words = mock_speech("Hello brave new world. Again!", voice="mock_deep")
     assert len(words) == 5 and words[0][1] == 0.0
     assert abs(len(samples) / 24000 - words[-1][2]) < 0.01
     p = tmp_path / "a.wav"
@@ -119,7 +121,6 @@ def test_builtin_music(tmp_path: Path) -> None:
 def test_real_ffmpeg_render(tmp_path: Path) -> None:
     from reelforge.media.assemble import Assembler
     from reelforge.media.ffmpeg import locate
-    from reelforge.media.placeholders import render_mock_keyframe
     from reelforge.media.probe import ffprobe, is_faststart
 
     info = locate()
@@ -128,7 +129,7 @@ def test_real_ffmpeg_render(tmp_path: Path) -> None:
         (root / d).mkdir()
     render_mock_keyframe(root / "images" / "scene_01.png", 288, 512, scene_index=1, scene_count=1, prompt="test",
                          seed=1)
-    s, words = audio.mock_speech("Testing one two three.")
+    s, words = mock_speech("Testing one two three.")
     audio.write_wav(root / "audio" / "narration.wav", s, 24000)
     dur = len(s) / 24000 + 0.3
     wt = [WordTiming(w=w, start=a, end=b) for w, a, b in words]

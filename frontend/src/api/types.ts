@@ -139,17 +139,17 @@ export interface BrandSettings {
 }
 export interface ProjectConfig {
   name: string; slug: string; preset: string; description: string; defaults: Partial<Brief>;
-  stage_models: Record<string, Record<string, any>>; brand: BrandSettings;
+  stage_models: Record<string, Record<string, any>>; model_map?: Partial<ModelMap>; brand: BrandSettings;
 }
 export interface Preset { id: string; name: string; description: string; defaults: Partial<Brief> }
 
 export interface StageInfo { id: string; title: string; description: string; kind: string; engine: string; heavy: boolean }
 export interface SystemInfo {
-  version: string; python: string; platform: string; mode: "mock" | "real";
+  version: string; python: string; platform: string;
   paths: Record<string, string>; bind: { host: string; port: number; loopback: boolean }; offline: boolean;
   ffmpeg: Record<string, any> | null; ffmpeg_error: ApiErrorPayload | null; gpu: GpuInfo; presets: Preset[];
   languages: Record<string, string>; aspect_ratios: Record<string, [number, number]>; camera_moves: CameraMove[];
-  caption_styles: string[]; builtin_tracks: Record<string, string>; mock_voices: string[];
+  caption_styles: string[]; builtin_tracks: Record<string, string>;
   profiles: { id: Profile; label: string; description: string; keyframe: [number, number]; video: [number, number]; frames: number }[];
   stages: StageInfo[];
 }
@@ -168,23 +168,56 @@ export interface WorkerStatus {
 }
 
 export interface StageModels {
-  llm: { backend: "mock" | "ollama" | "openai_compat"; model: string; num_ctx: number; temperature: number; max_tokens: number };
-  tts: { backend: "mock" | "kokoro_onnx" | "piper"; model_path: string; voices_path: string; default_voice: string; use_gpu: boolean; piper_binary: string };
-  image: { backend: "mock" | "comfyui"; template: string; models: Record<string, string>; steps: number | null; cfg: number | null; sampler: string | null; scheduler: string | null; negative_prompt: string };
-  video: { backend: "none" | "mock" | "comfyui"; template: string; models: Record<string, string>; steps: number | null; cfg: number | null; fps: number; max_ai_scenes: number };
-  align: { backend: "script" | "faster_whisper"; model_path: string; device: "cpu" | "cuda"; compute_type: string };
+  llm: { backend: "ollama" | "openai_compat"; model: string; num_ctx: number; temperature: number; max_tokens: number };
+  tts: { backend: "kokoro_onnx" | "piper"; model_path: string; voices_path: string; default_voice: string; use_gpu: boolean; piper_binary: string };
+  image: { backend: "comfyui"; template: string; models: Record<string, string>; steps: number | null; cfg: number | null; sampler: string | null; scheduler: string | null; negative_prompt: string };
+  video: { backend: "none" | "comfyui"; template: string; models: Record<string, string>; steps: number | null; cfg: number | null; fps: number; max_ai_scenes: number };
+  align: { backend: "script" | "faster_whisper"; model_path: string; device: "cpu" | "cuda"; compute_type: "int8" | "int8_float16" | "float16" | "float32"; beam_size: number; vad_filter: boolean };
 }
 export interface AppSettings {
-  mode: "mock" | "real"; default_profile: Profile; vram_reserve_gb: number; auto_degrade_on_oom: boolean;
+  default_profile: Profile; vram_reserve_gb: number; auto_degrade_on_oom: boolean;
   require_heavy_confirmation: boolean; free_other_engines: boolean; allow_downloads: boolean;
   allow_third_party_downloads: boolean; ollama_url: string; openai_compat_url: string;
   comfyui: { url: string; managed: boolean; command: string; cwd: string; stop_after_use: boolean; start_timeout_s: number };
-  encoder: "libx264" | "h264_nvenc"; x264_preset: string; crf: number; ffmpeg_threads: number;
-  active_project: string | null; recycle_worker: boolean | null; stage_models: StageModels;
+  video_codec: "h264" | "hevc"; encode_backend: "auto" | "nvenc" | "vaapi" | "videotoolbox" | "cpu";
+  encode_min_free_vram_mb: number; x264_preset: string; crf: number; ffmpeg_threads: number;
+  audio_bitrate_kbps: number; loudness_lufs: number; true_peak_db: number;
+  active_project: string | null; recycle_worker: boolean | null; stage_models: StageModels; model_map: ModelMap;
 }
 export interface EnvInfo {
   host: string; port: number; projects_dir: string; data_dir: string; models_dir: string; offline: boolean;
-  allow_remote_backends: boolean; dev: boolean; hf_token_set: boolean; autostart_worker: boolean; mock_delay_scale: number;
+  allow_remote_backends: boolean; dev: boolean; hf_token_set: boolean; autostart_worker: boolean;
+}
+
+export type ModelMapKey = "script_model" | "voice_model" | "keyframes_model" | "motion_model" | "caption_model";
+export type ModelMap = Record<ModelMapKey, string | null>;
+export interface WorkflowOption {
+  id: string; name: string; family: string; format: string; quant: string; params: number | string | null;
+  size_gb: number | null; vram_gb: number | null; fit: string; fit_label: string | null; path: string; live: boolean;
+  compatible: boolean; errors: string[]; warnings: string[];
+}
+export interface WorkflowStage {
+  key: ModelMapKey; stage: string; label: string; optional: boolean; selected: string | null;
+  source: "global" | "project" | null; problem: string | null; options: WorkflowOption[];
+}
+export interface WorkflowPreset { model_map: Partial<ModelMap>; stage_models: Record<string, any>; description: string; saved_at: number }
+export interface Workflow {
+  project: string | null; global_map: ModelMap; project_map: Partial<ModelMap>; effective_map: Partial<ModelMap>;
+  stages: WorkflowStage[]; ollama_reachable: boolean; presets: Record<string, WorkflowPreset>;
+  resolved: { ok: boolean; bindings?: { key: string; stage: string; model_id: string; name: string; backend: string | null }[]; warnings?: string[]; error?: string; advice?: string[] };
+  validation?: Record<string, { ok: boolean; errors: string[]; warnings: string[] }>;
+}
+export interface EncoderChoice {
+  encoder: string; codec: string; api: string; hardware: boolean; label: string; reason: string; fallback: boolean; vaapi_device: string | null;
+}
+export interface EncodersReport {
+  detected: { encoder: string; api: string; codec: string; working: boolean; detail: string }[];
+  plan: (EncoderChoice & { error?: string }) | null; cpu_encoders?: Record<string, boolean>;
+  gpu?: { available: boolean; name: string; free_mb: number; total_mb: number }; ffmpeg_error?: ApiErrorPayload;
+}
+export interface DestinationCheck {
+  path: string; ok: boolean; exists?: boolean; will_create: boolean; writable: boolean; free_bytes?: number | null;
+  needed_bytes?: number | null; enough_space?: boolean; problems: string[]; registered?: boolean;
 }
 
 export interface DetectedModel {
@@ -220,15 +253,16 @@ export interface InspectResult {
   source: Record<string, any>; entry: CatalogEntry | null; files: { file: string; url: string; size_bytes: number | null; sha256: string | null }[];
   license: string; tier: string; publisher: string; gated: boolean; needs_token: boolean; repo_url?: string;
   total_bytes: number | null; policy: { allowed: boolean; reason: string | null; needs_third_party_ack: boolean };
-  destinations: { label: string; path: string }[]; ollama_model?: string; note?: string; page_url?: string;
+  destinations: { label: string; path: string }[]; default_folder?: string; ollama_model?: string; note?: string; page_url?: string;
 }
 
 export interface PreflightStage {
   stage: string; title: string; kind: string; est_seconds: number; backend: string | null; model: string | null;
   engine: string; fit: "ok" | "offload" | "blocked"; need_gb?: number | null; warnings: string[]; blocking: string[]; note?: string;
+  encoder?: EncoderChoice;
 }
 export interface Preflight {
-  project: string; story: string; mode: string; profile: string; profile_label: string; stages: PreflightStage[];
+  project: string; story: string; bindings: { key: string; stage: string; model_id: string; name: string; backend: string | null }[]; profile: string; profile_label: string; stages: PreflightStage[];
   est_total_seconds: number; heavy_real: boolean; requires_confirmation: boolean; blocking: string[]; warnings: string[];
   system: { gpu: GpuInfo; ram_available_gb: number; disk_free_gb: number }; ai_motion_scenes: string[];
 }

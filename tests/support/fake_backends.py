@@ -1,9 +1,11 @@
-"""Mock backends: run the full pipeline with no models installed.
+"""Test-only fake backends: let the test-suite drive the whole pipeline without models.
 
-* MockLLM      - deterministic script writer (per story-type vocabulary)
-* MockTTS      - "speech-like" tone bursts with exact word timings
-* MockImage    - procedural placeholder keyframes (Pillow)
-* MockVideo    - short animated clips made by FFmpeg from the keyframe
+The application never imports this module; tests patch ``BackendFactory`` with these.
+
+* FakeLLM      - deterministic script writer (per story-type vocabulary)
+* FakeTTS      - "speech-like" tone bursts with exact word timings
+* FakeImage    - procedural placeholder keyframes (Pillow)
+* FakeVideo    - short animated clips made by FFmpeg from the keyframe
 """
 
 from __future__ import annotations
@@ -12,14 +14,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ..errors import JobCancelled
-from ..llm.mock_writer import mock_script_json
-from ..media.audio import MOCK_VOICES, mock_speech
-from ..media.ffmpeg import FFmpegInfo, run_ffmpeg
-from ..media.placeholders import render_mock_keyframe
-from ..projects.presets import get_preset
-from ..schemas.brief import Brief
-from .base import (
+from reelforge.backends.base import (
     CancelFn,
     ImageBackend,
     LLMBackend,
@@ -31,9 +26,16 @@ from .base import (
     _never,
     _noop_progress,
 )
+from reelforge.errors import JobCancelled
+from reelforge.media.ffmpeg import FFmpegInfo, run_ffmpeg
+from reelforge.schemas.brief import Brief
+
+from .fake_media import MOCK_VOICES, mock_speech, render_mock_keyframe
+from .fake_writer import mock_script_json
+from .vocab import vocab_for
 
 
-def mock_sleep(seconds: float, cancel: CancelFn = _never, on_tick=None) -> None:
+def fake_sleep(seconds: float, cancel: CancelFn = _never, on_tick=None) -> None:
     end = time.monotonic() + max(0.0, seconds)
     start = time.monotonic()
     while True:
@@ -47,16 +49,18 @@ def mock_sleep(seconds: float, cancel: CancelFn = _never, on_tick=None) -> None:
         time.sleep(min(0.1, end - now))
 
 
-class MockLLM(LLMBackend):
-    engine = "mock"
-    name = "mock"
+class FakeLLM(LLMBackend):
+    current_brief: Brief | None = None  # set by the ``fake_backends`` fixture before the script stage runs
 
-    def __init__(self, delay_scale: float = 1.0) -> None:
+    engine = "none"  # loads nothing, so the runtime manager skips GPU bookkeeping
+    name = "fake"
+
+    def __init__(self, delay_scale: float = 0.0) -> None:
         self.delay_scale = delay_scale
-        self.brief: Brief | None = None
+        self.brief: Brief | None = FakeLLM.current_brief
 
     def model_label(self) -> str:
-        return "mock-writer"
+        return "fake-writer"
 
     def set_context(self, brief: Brief) -> None:
         self.brief = brief
@@ -65,21 +69,21 @@ class MockLLM(LLMBackend):
                  expected_tokens: int = 800, on_progress: ProgressFn = _noop_progress,
                  cancel: CancelFn = _never) -> str:
         if self.brief is None:
-            raise RuntimeError("MockLLM needs set_context(brief) before generate().")
-        mock_sleep(2.5 * self.delay_scale, cancel, lambda f: on_progress(f * 0.95, "Writing (mock)…"))
+            raise RuntimeError("FakeLLM needs set_context(brief) before generate().")
+        fake_sleep(2.5 * self.delay_scale, cancel, lambda f: on_progress(f * 0.95, "Writing (mock)…"))
         on_progress(1.0, None)
         return mock_script_json(self.brief)
 
 
-class MockTTS(TTSBackend):
-    engine = "mock"
-    name = "mock"
+class FakeTTS(TTSBackend):
+    engine = "none"  # loads nothing, so the runtime manager skips GPU bookkeeping
+    name = "fake"
 
-    def __init__(self, delay_scale: float = 1.0) -> None:
+    def __init__(self, delay_scale: float = 0.0) -> None:
         self.delay_scale = delay_scale
 
     def model_label(self) -> str:
-        return "mock-voice"
+        return "fake-voice"
 
     def voices(self) -> list[Voice]:
         return [Voice(id=v, name=v.replace("_", " ").title(), language="any") for v in MOCK_VOICES]
@@ -91,16 +95,16 @@ class MockTTS(TTSBackend):
                    cancel: CancelFn = _never) -> TTSResult:
         if voice not in MOCK_VOICES:
             voice = "mock_narrator"
-        mock_sleep(0.25 * self.delay_scale, cancel)
+        fake_sleep(0.25 * self.delay_scale, cancel)
         samples, words = mock_speech(text, voice=voice, speed=speed, sr=24000)
         return TTSResult(samples=samples, sample_rate=24000, words=words)
 
 
-class MockImage(ImageBackend):
-    engine = "mock"
-    name = "mock"
+class FakeImage(ImageBackend):
+    engine = "none"  # loads nothing, so the runtime manager skips GPU bookkeeping
+    name = "fake"
 
-    def __init__(self, delay_scale: float = 1.0, story_type: str = "custom") -> None:
+    def __init__(self, delay_scale: float = 0.0, story_type: str = "custom") -> None:
         self.delay_scale = delay_scale
         self.story_type = story_type
         self.scene_index = 1
@@ -108,36 +112,36 @@ class MockImage(ImageBackend):
         self.style = ""
 
     def model_label(self) -> str:
-        return "mock-placeholder"
+        return "fake-placeholder"
 
     def generate(self, *, prompt: str, negative: str, width: int, height: int, seed: int, out_path: Path,
                  on_progress: ProgressFn = _noop_progress, cancel: CancelFn = _never) -> dict[str, Any]:
         steps = 4
         for i in range(steps):
-            mock_sleep(0.3 * self.delay_scale, cancel)
+            fake_sleep(0.3 * self.delay_scale, cancel)
             on_progress((i + 1) / (steps + 1), f"step {i + 1}/{steps}")
-        palette = get_preset(self.story_type)["mock"].get("palette")
+        palette = vocab_for(self.story_type).get("palette")
         render_mock_keyframe(out_path, width, height, scene_index=self.scene_index, scene_count=self.scene_count,
                              prompt=prompt, style=self.style, seed=seed, palette=palette)
         on_progress(1.0, None)
         return {"width": width, "height": height, "seed": seed, "steps": steps}
 
 
-class MockVideo(VideoBackend):
-    engine = "mock"
-    name = "mock"
+class FakeVideo(VideoBackend):
+    engine = "none"  # loads nothing, so the runtime manager skips GPU bookkeeping
+    name = "fake"
 
-    def __init__(self, ffmpeg: FFmpegInfo, delay_scale: float = 1.0) -> None:
+    def __init__(self, ffmpeg: FFmpegInfo, delay_scale: float = 0.0) -> None:
         self.ffmpeg = ffmpeg
         self.delay_scale = delay_scale
 
     def model_label(self) -> str:
-        return "mock-motion"
+        return "fake-motion"
 
     def animate(self, *, image_path: Path, prompt: str, negative: str, width: int, height: int, frames: int,
                 fps: int, seed: int, out_path: Path, on_progress: ProgressFn = _noop_progress,
                 cancel: CancelFn = _never) -> dict[str, Any]:
-        mock_sleep(0.8 * self.delay_scale, cancel, lambda f: on_progress(0.5 * f, "denoising (mock)"))
+        fake_sleep(0.8 * self.delay_scale, cancel, lambda f: on_progress(0.5 * f, "denoising (mock)"))
         out_path.parent.mkdir(parents=True, exist_ok=True)
         duration = frames / fps
         vf = (f"scale={width * 2}:{height * 2}:force_original_aspect_ratio=increase,crop={width * 2}:{height * 2},"

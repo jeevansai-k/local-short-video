@@ -1,4 +1,4 @@
-"""Deterministic mock script writer (no model needed).
+"""Test-only deterministic script writer (the application never imports this).
 
 Produces a plausible script from the brief using per-preset vocabulary so the
 whole UI and pipeline can be exercised before any LLM is installed.
@@ -11,10 +11,12 @@ import random
 import zlib
 from typing import Any
 
-from ..projects.presets import get_preset
-from ..schemas.brief import Brief
-from ..util.text import keywords, split_sentences, title_case, truncate
-from .splitter import scene_count_for, split_into_scenes, target_words
+from reelforge.llm.splitter import scene_count_for, split_into_scenes, target_words
+from reelforge.projects.presets import get_preset
+from reelforge.schemas.brief import Brief
+from reelforge.util.text import keywords, split_sentences, title_case, truncate
+
+from .vocab import vocab_for
 
 _MOVES = ["zoom_in", "pan_right", "zoom_out", "pan_left", "pan_up", "zoom_in", "pan_down"]
 
@@ -30,7 +32,7 @@ def _topic_phrase(brief: Brief) -> str:
 
 def mock_script_dict(brief: Brief) -> dict[str, Any]:
     preset = get_preset(brief.story_type)
-    vocab = preset["mock"]
+    vocab = vocab_for(brief.story_type)
     seed = zlib.crc32(brief.idea.encode("utf-8")) ^ (brief.seed or 0)
     rng = random.Random(seed)
     n = scene_count_for(brief.target_duration_s)

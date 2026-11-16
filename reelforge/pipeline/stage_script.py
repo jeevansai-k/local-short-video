@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from ..backends.mock import MockLLM
 from ..errors import ReelForgeError
 from ..llm.parsing import SCRIPT_JSON_SCHEMA, narration_word_stats, parse_script
 from ..llm.prompts import INPUT_INSTRUCTIONS, render
@@ -65,8 +64,6 @@ def run_script(ctx: RunContext) -> StageResult:
         return StageResult(status="skipped", message=f"Using existing script ({len(existing.scenes)} scenes)")
     b = ctx.brief
     backend = ctx.factory.llm()
-    if isinstance(backend, MockLLM):
-        backend.set_context(b)
     vars_ = _prompt_vars(ctx)
     n = int(vars_["scene_count"])
     system = render(ctx.prompt_file("script_system.md"), vars_)

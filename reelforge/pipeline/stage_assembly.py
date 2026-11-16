@@ -64,16 +64,10 @@ def resolve_logo(ctx: RunContext) -> LogoSpec | None:
 
 
 def encode_settings(ctx: RunContext) -> EncodeSettings:
-    info = ctx.ffmpeg()
-    encoder = ctx.app.encoder
-    if encoder == "h264_nvenc" and not info.has_nvenc:
-        ctx.warn("This FFmpeg build has no NVENC encoder; using libx264.")
-        encoder = "libx264"
-    if encoder == "libx264" and not info.has_libx264:
-        raise ReelForgeError("This FFmpeg build has no libx264 encoder. Install a full FFmpeg build "
-                             "(Windows: winget install Gyan.FFmpeg).", code="ffmpeg_missing")
-    preset = ctx.app.x264_preset
-    return EncodeSettings(encoder=encoder, preset=preset, crf=ctx.app.crf, threads=ctx.app.ffmpeg_threads, fps=ctx.fps)
+    choice = ctx.encoder_choice(announce=True)
+    return EncodeSettings(choice=choice, preset=ctx.app.x264_preset, crf=ctx.app.crf, threads=ctx.app.ffmpeg_threads,
+                          fps=ctx.fps, audio_bitrate=f"{ctx.app.audio_bitrate_kbps}k",
+                          loudness_lufs=ctx.app.loudness_lufs, true_peak=ctx.app.true_peak_db)
 
 
 def run_assembly(ctx: RunContext) -> StageResult:
@@ -131,7 +125,7 @@ def run_assembly(ctx: RunContext) -> StageResult:
         "ass": _file_sig(ass) if use_ass else None, "fonts": has_fonts,
         "music": [str(music.path), music.volume_db, music.ducking, music.fade_in, music.fade_out] if music else None,
         "logo": [_file_sig(logo.path), logo.position, logo.opacity, logo.scale] if logo else None,
-        "enc": [enc.encoder, enc.preset, enc.crf, enc.fps], "size": [w, h], "duration": tl.total_duration,
+        "enc": [enc.choice.codec, enc.preset, enc.crf, enc.fps, enc.audio_bitrate, enc.loudness_lufs, enc.true_peak], "size": [w, h], "duration": tl.total_duration,
     })
     out = ctx.paths.final / "reel.mp4"
     prev = ctx.state().stages.get("assembly")
@@ -169,4 +163,5 @@ def run_assembly(ctx: RunContext) -> StageResult:
     ctx.update_state(reset_final)
     size_mb = out.stat().st_size / 1024 / 1024
     return StageResult(message=f"{w}x{h}, {tl.total_duration:.1f}s, {size_mb:.1f} MB ({reused} cached segments, "
-                               f"{elapsed:.0f}s)", backend=enc.encoder, fingerprint=final_fp)
+                               f"{elapsed:.0f}s, {enc.choice.label})", backend=enc.choice.label, model=enc.choice.encoder,
+                       fingerprint=final_fp)

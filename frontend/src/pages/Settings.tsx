@@ -2,15 +2,16 @@ import { RefreshCw, Save, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useEvents } from "../api/events";
-import { useDoctor, useSaveSettings, useSettings, useSystemInfo } from "../api/hooks";
+import { useDoctor, useEncoders, useSaveSettings, useSettings, useSystemInfo } from "../api/hooks";
 import type { AppSettings } from "../api/types";
 import { Notice, useToast } from "../components/feedback";
-import { Badge, Card, Field, Select, Spinner, Toggle, cx } from "../components/ui";
+import { Badge, Card, Field, Select, Spinner, Toggle } from "../components/ui";
 
 export default function SettingsPage() {
   const s = useSettings();
   const info = useSystemInfo();
   const doctor = useDoctor();
+  const encoders = useEncoders();
   const save = useSaveSettings();
   const toast = useToast();
   const worker = useEvents((x) => x.worker);
@@ -42,39 +43,18 @@ export default function SettingsPage() {
         </button>
       </div>
 
-      <Card title="Mode">
-        <div className="grid gap-3 sm:grid-cols-2">
-          {(["mock", "real"] as const).map((m) => (
-            <button
-              key={m}
-              className={cx("rounded-xl border p-4 text-left transition", d.mode === m ? "border-violet-500 bg-violet-500/10" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-700")}
-              onClick={() => persist({ ...d, mode: m })}
-            >
-              <div className="flex items-center gap-2 font-semibold">
-                {m === "mock" ? "Mock mode" : "Real models"} {d.mode === m && <Badge tone="accent">active</Badge>}
-              </div>
-              <p className="muted mt-1 text-xs">
-                {m === "mock"
-                  ? "No AI models. Template script, tone 'speech', placeholder images. FFmpeg still renders a real MP4 — perfect for testing the workflow."
-                  : "Uses the models selected in Models → Stage assignment (stages left on Mock stay mock)."}
-              </p>
-            </button>
-          ))}
-        </div>
-      </Card>
-
       <Card title="Memory safety (6 GB GPU)">
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Default quality profile for new stories">
+          <Field label="Default quality profile for new stories" hint="safe: 576×1024 keyframes, Ken Burns motion · balanced: 720×1280, ≤3 AI clips (480×832, 33 frames) · quality: 864×1536, all scenes AI (needs 8–12 GB).">
             <Select value={d.default_profile} onChange={(v) => set({ default_profile: v as any })} options={(info.data?.profiles ?? []).map((p) => ({ value: p.id, label: p.label }))} />
           </Field>
-          <Field label={`Reserve VRAM for Windows/desktop: ${d.vram_reserve_gb.toFixed(1)} GB`} hint="Kept free when deciding whether a model fits.">
+          <Field label={`Reserved VRAM (desktop / WDDM): ${d.vram_reserve_gb.toFixed(1)} GB`} hint="0–8 GB, subtracted from total VRAM before each model-fit check (ok / offload to RAM / blocked). 0.8 GB suits a laptop whose display also uses the GPU.">
             <input type="range" min={0} max={2} step={0.1} className="w-full accent-violet-600" value={d.vram_reserve_gb} onChange={(e) => set({ vram_reserve_gb: Number(e.target.value) })} />
           </Field>
           <Toggle checked={d.require_heavy_confirmation} onChange={(v) => set({ require_heavy_confirmation: v })} label="Ask before heavy jobs" hint="Shows what will load, memory fit and time estimate first." />
-          <Toggle checked={d.auto_degrade_on_oom} onChange={(v) => set({ auto_degrade_on_oom: v })} label="Auto-lower resolution on out-of-memory" hint="Retries once one step smaller instead of failing." />
-          <Toggle checked={d.free_other_engines} onChange={(v) => set({ free_other_engines: v })} label="Unload other engines before each heavy stage" hint="Ollama models are unloaded before images, ComfyUI is freed before the LLM, etc." />
-          <Toggle checked={d.recycle_worker ?? d.mode === "real"} onChange={(v) => set({ recycle_worker: v })} label="Restart the worker after each job" hint="Returns all memory to the OS between jobs (recommended with real models)." />
+          <Toggle checked={d.auto_degrade_on_oom} onChange={(v) => set({ auto_degrade_on_oom: v })} label="Auto-retry smaller on CUDA out-of-memory" hint="Keyframes: 720×1280 → 576×1024 → 448×768 (multiples of 16/32 per model). Video: fewer frames (49 → 33 → 17) then smaller size. Each downgrade is logged." />
+          <Toggle checked={d.free_other_engines} onChange={(v) => set({ free_other_engines: v })} label="Unload other engines before each heavy stage" hint="Ollama: keep_alive 0 · ComfyUI: POST /free {unload_models, free_memory} · in-process models: released and torch.cuda.empty_cache(). Waits up to 8 s for VRAM to drop." />
+          <Toggle checked={d.recycle_worker ?? true} onChange={(v) => set({ recycle_worker: v })} label="Restart the worker process after each job" hint="Guarantees every byte of CPU and GPU memory is returned to the OS between jobs. Costs ~1–2 s of start-up." />
         </div>
       </Card>
 
@@ -100,18 +80,70 @@ export default function SettingsPage() {
         </div>
       </Card>
 
-      <Card title="Video encoding">
-        <div className="grid gap-4 sm:grid-cols-4">
-          <Field label="Encoder">
-            <Select value={d.encoder} onChange={(v) => set({ encoder: v as any })} options={[{ value: "libx264", label: "libx264 (CPU, best compatibility)" }, { value: "h264_nvenc", label: "NVENC (NVIDIA GPU)" }]} />
+      <Card
+        title="Video & audio encoding"
+        subtitle="GPU-first: a hardware encoder is used whenever it works and enough VRAM is free; otherwise the CPU encoder runs. Audio is always AAC-LC on the CPU (hardware encoders have no audio path)."
+        actions={<button className="btn btn-sm" onClick={() => encoders.refetch()}>{encoders.isFetching ? <Spinner /> : <RefreshCw className="size-3.5" />} Re-test hardware</button>}
+      >
+        {encoders.data?.plan && (
+          <div className="mb-4 rounded-xl border border-zinc-200 p-3 text-sm dark:border-zinc-800" aria-live="polite">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="muted text-xs">Next encode would use:</span>
+              {"error" in encoders.data.plan && encoders.data.plan.error ? (
+                <Badge tone="danger">{encoders.data.plan.error}</Badge>
+              ) : (
+                <>
+                  <Badge tone={encoders.data.plan.hardware ? "success" : encoders.data.plan.label.includes("VRAM") ? "warning" : "neutral"}>{encoders.data.plan.label}</Badge>
+                  <span className="font-mono text-xs">{encoders.data.plan.encoder}</span>
+                </>
+              )}
+              {encoders.data.gpu?.available && <span className="muted text-xs">· {encoders.data.gpu.name}: {encoders.data.gpu.free_mb} / {encoders.data.gpu.total_mb} MB VRAM free right now</span>}
+            </div>
+            {encoders.data.plan.reason && <p className="muted mt-1 text-xs">{encoders.data.plan.reason}</p>}
+            {(encoders.data.detected?.length ?? 0) > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-1.5">
+                {encoders.data.detected.map((e) => (
+                  <li key={e.encoder}><Badge tone={e.working ? "success" : "neutral"} title={e.detail || "test encode succeeded"}>{e.encoder}: {e.working ? "works" : "unavailable"}</Badge></li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Video codec" hint="H.264 (AVC, High@4.2, yuv420p) plays everywhere, incl. Instagram / TikTok / Shorts uploads. H.265 (HEVC, tagged hvc1) is ~30–40 % smaller at equal quality but some platforms re-encode it.">
+            <Select value={d.video_codec} onChange={(v) => set({ video_codec: v as any })} options={[{ value: "h264", label: "H.264 / AVC (compatible)" }, { value: "hevc", label: "H.265 / HEVC (smaller)" }]} />
           </Field>
-          <Field label="x264 preset">
-            <Select value={d.x264_preset} onChange={(v) => set({ x264_preset: v })} options={["veryfast", "faster", "fast", "medium", "slow"].map((p) => ({ value: p, label: p }))} />
+          <Field label="Encoder backend" hint="auto = NVENC → VAAPI on Linux, NVENC on Windows, VideoToolbox on macOS, each verified with a real test encode. cpu = never use the GPU.">
+            <Select
+              value={d.encode_backend}
+              onChange={(v) => set({ encode_backend: v as any })}
+              options={[
+                { value: "auto", label: "Auto — GPU first, CPU fallback" },
+                { value: "nvenc", label: "NVIDIA NVENC (h264_nvenc / hevc_nvenc)" },
+                { value: "vaapi", label: "VAAPI (Intel / AMD, Linux)" },
+                { value: "videotoolbox", label: "VideoToolbox (macOS)" },
+                { value: "cpu", label: "CPU only (libx264 / libx265)" },
+              ]}
+            />
           </Field>
-          <Field label={`Quality (CRF ${d.crf})`} hint="Lower = better & bigger.">
-            <input type="range" min={16} max={28} className="w-full accent-violet-600" value={d.crf} onChange={(e) => set({ crf: Number(e.target.value) })} />
+          <Field label={`NVENC needs ≥ ${d.encode_min_free_vram_mb} MB free VRAM`} hint="Checked right before every encode. Below this (a model is still resident) the CPU encoder is used and the reason is logged as “CPU Fallback [VRAM Occupied by …]”. Range 256–8192 MB.">
+            <input type="range" min={256} max={4096} step={128} className="w-full accent-violet-600" value={d.encode_min_free_vram_mb} onChange={(e) => set({ encode_min_free_vram_mb: Number(e.target.value) })} />
           </Field>
-          <Field label="FFmpeg threads (0 = auto)"><input className="input" type="number" min={0} max={64} value={d.ffmpeg_threads} onChange={(e) => set({ ffmpeg_threads: Number(e.target.value) })} /></Field>
+          <Field label={`Quality: CRF / CQ / QP ${d.crf}`} hint="One knob for all encoders (14–32, lower = better and larger): x264 -crf N · x265 -crf N+4 · NVENC -cq N+1 (H.264) / N+5 (HEVC) · VAAPI -qp N+2. VideoToolbox uses a fixed 14 Mbit/s.">
+            <input type="range" min={14} max={32} className="w-full accent-violet-600" value={d.crf} onChange={(e) => set({ crf: Number(e.target.value) })} />
+          </Field>
+          <Field label="CPU preset (x264 / x265)" hint="Slower presets compress better at the same CRF. medium ≈ default; veryfast ≈ 2–3× faster, ~10 % larger files. Ignored by hardware encoders (NVENC uses p5 / hq).">
+            <Select value={d.x264_preset} onChange={(v) => set({ x264_preset: v })} options={["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"].map((p) => ({ value: p, label: p }))} />
+          </Field>
+          <Field label="CPU threads (0 = auto: cores − 2)" hint="Range 0–64. Leaves cores free so the laptop stays responsive.">
+            <input className="input" type="number" min={0} max={64} value={d.ffmpeg_threads} onChange={(e) => set({ ffmpeg_threads: Number(e.target.value) })} />
+          </Field>
+          <Field label={`AAC bitrate: ${d.audio_bitrate_kbps} kbit/s (48 kHz stereo)`} hint="AAC-LC, 96–320 kbit/s. 192 is transparent for speech + music.">
+            <input type="range" min={96} max={320} step={16} className="w-full accent-violet-600" value={d.audio_bitrate_kbps} onChange={(e) => set({ audio_bitrate_kbps: Number(e.target.value) })} />
+          </Field>
+          <Field label={`Loudness target: ${d.loudness_lufs.toFixed(1)} LUFS · peak ${d.true_peak_db.toFixed(1)} dBTP`} hint="EBU R128 loudnorm (LRA 11). −14 LUFS is the Instagram / YouTube / TikTok reference; true peak −1.5 dBTP avoids codec clipping.">
+            <input type="range" min={-23} max={-9} step={0.5} className="w-full accent-violet-600" value={d.loudness_lufs} onChange={(e) => set({ loudness_lufs: Number(e.target.value) })} />
+          </Field>
         </div>
       </Card>
 

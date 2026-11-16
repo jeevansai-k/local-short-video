@@ -9,7 +9,7 @@ import traceback
 from collections.abc import Callable
 from typing import Any
 
-from ..backends.registry import BackendFactory, effective_stage_models, engines_in_use
+from ..backends.registry import BackendFactory, engines_in_use
 from ..config import Settings
 from ..db import Database
 from ..errors import (
@@ -22,6 +22,7 @@ from ..errors import (
 )
 from ..jobs.events import JobEvents
 from ..jobs.queue import JobQueue
+from ..models.workflow import resolve_stage_models
 from ..projects.manager import ProjectManager
 from ..runtime.estimates import Estimator
 from ..runtime.manager import ModelRuntimeManager
@@ -71,7 +72,8 @@ class PipelineRunner:
         paths = store.paths(story)
         paths.ensure()
         brief = store.read_brief(story)
-        sm = effective_stage_models(app, cfg)
+        resolved = resolve_stage_models(app, cfg, self.db, (job.get("plan") or {}).get("model_map"))
+        sm = resolved.sm
         events = JobEvents(self.db, job["id"], paths.logs)
 
         def emit(etype: str, message: str, data: dict[str, Any]) -> None:
@@ -83,13 +85,16 @@ class PipelineRunner:
 
         runtime = ModelRuntimeManager(app, self.env, engines_in_use=engines_in_use(app, sm), emit=emit)
         factory = BackendFactory(app, self.env, sm, ffmpeg=None, project_dir=paths.project_dir,
-                                 story_type=brief.story_type)
+                                 story_type=brief.story_type,
+                                 encoder_planner=lambda codec: ctx.encoder_choice(codec))
         ctx = RunContext(
             env=self.env, app=app, sm=sm, projects=self.projects, store=store, paths=paths, project=project,
             story_id=story, project_cfg=cfg, brief=brief, profile=get_profile(brief.quality_profile),
             events=events, control=Control(self.queue, job["id"]), runtime=runtime, factory=factory,
-            estimator=Estimator(self.db, app.mode == "mock", self.env.mock_delay_scale), plan=job.get("plan") or {},
+            estimator=Estimator(self.db), plan=job.get("plan") or {}, bindings=resolved.bindings,
         )
+        for w in resolved.warnings:
+            events.emit("log", w, level="warning")
         try:
             factory.ffmpeg = ctx.ffmpeg()
         except ReelForgeError:
@@ -127,8 +132,11 @@ class PipelineRunner:
         ctx.order = order
         ctx.weights = self._weights(ctx, order)
         ctx.events.emit("job.started", f"Running {order[0]} → {order[-1]}",
-                        data={"order": order, "weights": ctx.weights, "mode": ctx.app.mode,
-                              "profile": ctx.profile.name, "attempt": job.get("attempt", 0)})
+                        data={"order": order, "weights": ctx.weights, "profile": ctx.profile.name,
+                              "attempt": job.get("attempt", 0)})
+        ctx.events.emit("models.plan", "Models for this run: " + (", ".join(
+            f"{b['stage']}={b['name']}" for b in ctx.bindings) or "stage settings (no per-stage model map)"),
+                        data={"bindings": ctx.bindings})
 
         def mark_job(st: StoryState) -> None:
             st.last_job_id = job_id

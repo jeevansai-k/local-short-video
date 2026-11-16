@@ -156,6 +156,56 @@ class ModelScanner:
             self._emit()
         return st.to_dict()
 
+    # ------------------------------------------------- downloads auto-registration
+    def covering_folder(self, path: Path) -> dict[str, Any] | None:
+        """The registered model folder that contains ``path`` (the deepest one), if any."""
+        best = None
+        for f in self.folders():
+            root = Path(f["path"])
+            try:
+                path.resolve().relative_to(root)
+            except ValueError:
+                continue
+            if best is None or len(f["path"]) > len(best["path"]):
+                best = f
+        return best
+
+    def register_download(self, dest: Path, reserve_gb: float = 0.8) -> dict[str, Any]:
+        """Make a freshly downloaded file discoverable without any manual step.
+
+        * the file's folder is registered as a model folder unless a registered folder already contains it,
+        * the file's own directory (not the whole registered tree) is re-indexed,
+        * companion links (VAE / text encoder / voices) are refreshed.
+        """
+        dest = Path(dest).resolve()
+        folder = self.covering_folder(dest.parent) or self.add_folder(str(dest.parent), f"Downloads: {dest.parent.name}")
+        if not self._lock.acquire(timeout=300):
+            raise ValidationFailed("A scan is still running; the download will be indexed on the next scan.")
+        st = self.status = ScanStatus()
+        st.running, st.started_at, st.folder = True, time.time(), str(dest.parent)
+        try:
+            budget = hardware_budget(reserve_gb)
+            records = self._scan_folder(dest.parent, budget, st)
+            prefix = str(dest.parent).rstrip("/\\") + os.sep
+            with self.db.transaction():
+                for row in self.db.query("SELECT id, path FROM models WHERE folder_id=?", (folder["id"],)):
+                    if str(row["path"]).startswith(prefix):
+                        self.db.conn.execute("DELETE FROM models WHERE id=?", (row["id"],))
+                for rec in records:
+                    self.db.conn.execute(
+                        "INSERT OR REPLACE INTO models(id, folder_id, path, size, mtime, data, scanned_at) "
+                        "VALUES(?,?,?,?,?,?,?)",
+                        (rec["id"], folder["id"], rec["path"], rec["size_bytes"], 0, dumps(rec), time.time()))
+            self._link_companions()
+            st.models_found = len(records)
+            st.message = f"Indexed {len(records)} model(s) in {dest.parent}."
+        finally:
+            st.running = False
+            st.finished_at = time.time()
+            self._lock.release()
+            self._emit()
+        return {"folder": folder, "indexed": st.models_found, "registered_now": folder.get("last_scan_at") is None}
+
     def _emit(self) -> None:
         self.publish({"type": "scan", **self.status.to_dict()})
 

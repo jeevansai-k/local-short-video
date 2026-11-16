@@ -39,7 +39,7 @@ def main() -> int:
     if g.available:
         line("ok", "GPU", f"{g.name}, {g.total_gb:.1f} GB VRAM ({g.free_gb:.1f} GB free), driver {g.driver}")
     else:
-        line("warn", "GPU", "No NVIDIA GPU detected (mock mode still works)")
+        line("warn", "GPU", "No NVIDIA GPU detected (AI models will be very slow; video encoding uses the CPU)")
     snap = system_snapshot({"projects": env.projects_path})
     line("ok" if snap["ram"]["total_gb"] >= 15 else "warn", "RAM", f"{snap['ram']['total_gb']:.1f} GB total")
     free = shutil.disk_usage(env.home).free / 1024**3

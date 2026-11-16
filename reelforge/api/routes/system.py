@@ -15,11 +15,14 @@ from fastapi.responses import StreamingResponse
 
 from ... import __version__
 from ...errors import ReelForgeError
-from ...media.audio import BUILTIN_TRACKS, MOCK_VOICES
+from ...media.audio import BUILTIN_TRACKS
 from ...media.captions import CAPTION_STYLES
+from ...media.encoders import detect_hardware
 from ...media.ffmpeg import locate
 from ...pipeline.stages import public_stages
 from ...projects.presets import preset_summaries
+from ...runtime import encode_plan
+from ...runtime.encode_plan import plan_for_settings
 from ...runtime.profiles import PROFILES
 from ...runtime.resources import gpu_info, system_snapshot
 from ...schemas.common import CAMERA_MOVES, LANGUAGES, OUTPUT_SIZES
@@ -32,7 +35,7 @@ router = APIRouter(tags=["system"])
 
 @router.get("/health")
 def health(state: AppState = Depends(get_state)) -> dict[str, Any]:
-    return {"ok": True, "version": __version__, "mode": state.settings().mode}
+    return {"ok": True, "version": __version__}
 
 
 @router.get("/system/info")
@@ -47,7 +50,6 @@ def info(state: AppState = Depends(get_state)) -> dict[str, Any]:
         "version": __version__,
         "python": sys.version.split()[0],
         "platform": f"{platform.system()} {platform.release()}",
-        "mode": state.settings().mode,
         "paths": {"home": str(env.home), "projects": str(env.projects_path), "data": str(env.data_path),
                   "models": str(env.models_path)},
         "bind": {"host": env.host, "port": env.port, "loopback": is_loopback_host(env.host)},
@@ -61,12 +63,30 @@ def info(state: AppState = Depends(get_state)) -> dict[str, Any]:
         "camera_moves": list(CAMERA_MOVES),
         "caption_styles": list(CAPTION_STYLES),
         "builtin_tracks": {k: v["label"] for k, v in BUILTIN_TRACKS.items()},
-        "mock_voices": list(MOCK_VOICES),
         "profiles": [{"id": p.name, "label": p.label, "description": p.description,
                       "keyframe": p.keyframe_9x16, "video": p.video_9x16, "frames": p.video_frames}
                      for p in PROFILES.values()],
         "stages": public_stages(),
     }
+
+
+@router.get("/system/encoders")
+def encoders(state: AppState = Depends(get_state)) -> dict[str, Any]:
+    """Which hardware encoders really work here, and what the next encode would use given live VRAM."""
+    env = state.env
+    try:
+        info = locate(env.ffmpeg_path, env.ffprobe_path)
+    except ReelForgeError as exc:
+        return {"ffmpeg_error": exc.to_dict(), "detected": [], "plan": None}
+    gpu = encode_plan.gpu_info(with_processes=True)
+    try:
+        plan = plan_for_settings(state.settings(), env, info, gpu=gpu).to_dict()
+    except ReelForgeError as exc:
+        plan = {"error": exc.message}
+    return {"detected": detect_hardware(info), "plan": plan,
+            "cpu_encoders": {"libx264": info.has_libx264, "libx265": "libx265" in info.encoders},
+            "gpu": {"available": gpu.available, "name": gpu.name, "free_mb": round(gpu.free_gb * 1024),
+                    "total_mb": round(gpu.total_gb * 1024)}}
 
 
 @router.get("/system/resources")
@@ -113,7 +133,7 @@ async def doctor(state: AppState = Depends(get_state)) -> dict[str, Any]:
     if gpu.available:
         checks.append(_check("gpu", "GPU", "ok", f"{gpu.name}, {gpu.total_gb:.1f} GB VRAM ({gpu.free_gb:.1f} GB free), driver {gpu.driver}"))
     else:
-        checks.append(_check("gpu", "GPU", "warn", "No NVIDIA GPU detected (mock mode and CPU stages still work).",
+        checks.append(_check("gpu", "GPU", "warn", "No NVIDIA GPU detected: AI image/video models will be very slow and video encoding uses the CPU.",
                              ["Install the NVIDIA driver; check that the laptop uses the dedicated GPU."]))
     snap = system_snapshot(state.resource_paths())
     checks.append(_check("ram", "Memory", "ok" if snap["ram"]["total_gb"] >= 15 else "warn",
@@ -128,10 +148,8 @@ async def doctor(state: AppState = Depends(get_state)) -> dict[str, Any]:
                          [] if w["running"] else ["Restart it from Settings → Worker."]))
     checks.append(_check("network", "Network exposure", "ok" if is_loopback_host(env.host) else "warn",
                          f"Listening on {env.host}:{env.port}" + ("" if is_loopback_host(env.host) else " (reachable from your network!)")))
-    checks.append(_check("mode", "Mode", "info", "Mock mode: no models are used." if app.mode == "mock"
-                         else "Real mode: configured models are used."))
     ok, data = await asyncio.to_thread(_probe_http, app.ollama_url, "/api/version")
-    checks.append(_check("ollama", "Ollama", "ok" if ok else ("warn" if app.mode == "real" and app.stage_models.llm.backend == "ollama" else "info"),
+    checks.append(_check("ollama", "Ollama", "ok" if ok else ("warn" if app.stage_models.llm.backend == "ollama" else "info"),
                          f"running, version {data.get('version')}" if ok and isinstance(data, dict) else f"not reachable at {app.ollama_url} ({data})",
                          [] if ok else ["Only needed for real script generation with Ollama."]))
     ok, data = await asyncio.to_thread(_probe_http, app.comfyui.url, "/system_stats")

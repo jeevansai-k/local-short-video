@@ -20,7 +20,7 @@ short-form videos — tuned to run safely on a 6 GB laptop GPU.**
 ![FFmpeg](https://img.shields.io/badge/FFmpeg-assembly-007808?logo=ffmpeg&logoColor=white)
 ![VRAM](https://img.shields.io/badge/VRAM-6_GB_friendly-8B5CF6)
 ![Privacy](https://img.shields.io/badge/cloud-none-EC4899)
-![Tests](https://img.shields.io/badge/tests-91_passing-22C55E)
+![Tests](https://img.shields.io/badge/tests-124_passing-22C55E)
 
 [Quick start](#-quick-start) ·
 [How it works](#-how-a-reel-is-born) ·
@@ -48,13 +48,22 @@ short-form videos — tuned to run safely on a 6 GB laptop GPU.**
 Ready for **Instagram Reels**, **YouTube Shorts** and **TikTok** — loudness-normalised to −14 LUFS,
 `+faststart`, H.264/AAC, with the title, description and hashtags written for you.
 
-## 🧪 Try everything before downloading a single model
+## 🎛 Real models, one per stage — no simulation
 
-ReelForge boots in **mock mode**: a template script writer, tone "speech" with exact word timings,
-procedural placeholder art and *real* FFmpeg rendering. You get a real MP4 and can test every
-screen, folder, progress bar, pause button and export — on any laptop, in minutes.
+ReelForge always runs the real thing: your local LLM writes the script, your TTS model speaks it, your diffusion model paints
+every keyframe and FFmpeg renders the MP4. A stage without a model stops with a clear message instead of faking output.
 
-When you're ready, switch stages to real local models one at a time.
+In **Models → Workflow models** you bind **one model to each stage** — *Script writer · Voice · Keyframes · AI motion ·
+Caption alignment* — from everything detected on your computer (with format, quantisation, size, VRAM estimate and a fit
+badge). Incompatible models are greyed out with the reason, bindings can be saved as **presets**, overridden per project or
+per run, and the models are loaded **one at a time** with VRAM released in between.
+
+**GPU-first encoding:** the final video is encoded with NVENC (or VAAPI / VideoToolbox) when the GPU has enough free VRAM,
+and falls back to `libx264` / `libx265` on the CPU when a model is still occupying it — the job log and Pipeline page say
+which one ran (`GPU [NVENC]` or `CPU Fallback [VRAM Occupied by qwen3:4b]`).
+
+**Download anywhere:** the Downloads page saves to any folder you choose (it is created if missing, write access and free space
+are checked) and registers the new model automatically.
 
 ## 🚀 Quick start
 
@@ -167,9 +176,9 @@ license, size and checksum for your approval. Full guide → [docs/MODELS.md](do
 | **Story Studio** | idea / topic / full-script input, scene-by-scene editor, reusable brief templates |
 | **Pipeline** | overall + step progress, ETA, stage timeline, current model, live log, pause / cancel / retry |
 | **Review & Export** | player, per-scene regenerate, QC report, copy-ready title, description & hashtags |
-| **Models** | folder scanning, stage assignment, engine status, 6 GB recommendations |
-| **Downloads** | approval dialog, official vs community badges, pause / resume / verify |
-| **Settings** | mock ↔ real, memory safety, engines, managed ComfyUI, encoder |
+| **Models** | folder scanning, **per-stage model selectors + presets**, stage parameters (steps, CFG, beam size…), engine status |
+| **Downloads** | approval dialog, official vs community badges, **any destination folder**, pause / resume / verify |
+| **Settings** | memory safety, engines, managed ComfyUI, **GPU-first encoder** (codec, backend, VRAM threshold, CRF, loudness) |
 
 ## 🔐 Private by design
 
@@ -183,7 +192,7 @@ your machine or network · no telemetry · no cloud calls · model files are rea
 | 🚦 [Getting started](docs/GETTING_STARTED.md) | step-by-step: install, download models, make your first reel |
 | 🏗 [Architecture](docs/ARCHITECTURE.md) | processes, folders, state, pipeline, VRAM safety, downloads |
 | 🪟 [Windows setup](docs/WINDOWS_SETUP.md) | install, Ollama, ComfyUI, GPU tips |
-| 🧪 [Mock mode](docs/MOCK_MODE.md) | a 10-minute tour with no models |
+| 🎛 [Workflow & encoding](docs/WORKFLOW_AND_ENCODING.md) | per-stage models, presets, GPU-first encoder, download folders, parameter reference |
 | 🧠 [Models](docs/MODELS.md) | real models + recommended RTX 3050 settings |
 | 🔌 [API](docs/API.md) · 🎨 [Frontend](docs/FRONTEND.md) | endpoints, pages, components |
 | ✅ [Testing](docs/TESTING.md) · 🩺 [Troubleshooting](docs/TROUBLESHOOTING.md) · 🗺 [Roadmap](docs/ROADMAP.md) | |
@@ -195,10 +204,7 @@ your machine or network · no telemetry · no cloud calls · model files are rea
 python -m reelforge                        # server + worker
 ```
 ```bash
-python -m pytest                           # 91 tests
-```
-```bash
-python scripts/make_fake_model_library.py  # fake models to explore the Models page
+python -m pytest                           # 124 tests
 ```
 ```bash
 cd frontend && npm install && npm run dev  # UI hot-reload (set RF_DEV=true)

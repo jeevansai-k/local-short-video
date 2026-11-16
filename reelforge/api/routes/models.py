@@ -16,9 +16,10 @@ from pydantic import BaseModel, ValidationError
 
 from ...backends.comfyui.templates import list_templates
 from ...backends.registry import BackendFactory, effective_stage_models
-from ...errors import NotFound, ValidationFailed
+from ...errors import NotFound, ReelForgeError, ValidationFailed
 from ...models.catalog import load_catalog
 from ...models.compat import hardware_budget
+from ...models.workflow import check_assignment, resolve_stage_models
 from ...schemas.settings import StageModels, deep_merge
 from ...security import check_engine_url
 from ...settings_store import save_app_settings
@@ -103,9 +104,13 @@ def _project_cfg(state: AppState, project: str | None):
 def stages(project: str | None = None, state: AppState = Depends(get_state)) -> dict[str, Any]:
     app = state.settings()
     cfg = _project_cfg(state, project)
-    return {"mode": app.mode, "global": app.stage_models.model_dump(mode="json"),
+    try:
+        effective = resolve_stage_models(app, cfg, state.db).sm
+    except ReelForgeError:
+        effective = effective_stage_models(app, cfg)
+    return {"global": app.stage_models.model_dump(mode="json"), "model_map": app.model_map.model_dump(),
             "project": cfg.slug if cfg else None, "project_overrides": cfg.stage_models if cfg else {},
-            "effective": effective_stage_models(app, cfg).model_dump(mode="json")}
+            "effective": effective.model_dump(mode="json")}
 
 
 class StageUpdate(BaseModel):
@@ -146,62 +151,37 @@ def update_stage(stage: Literal["llm", "tts", "image", "video", "align"], body: 
 
 @router.post("/models/{model_id}/use")
 def use_model(model_id: str, body: dict[str, Any] = Body(default={}), state: AppState = Depends(get_state)) -> dict[str, Any]:
-    """Assign a detected model to the stage it fits (fills the stage config for you)."""
+    """"Use" button: bind a detected model to the stage it fits (the global per-stage model map). VAE and
+    text-encoder files fill the companion slots of the ComfyUI workflows instead."""
     rec = state.scanner.get(model_id)
     app = state.settings()
-    sm = app.stage_models
-    kind, fam, fmt = rec.get("kind"), rec.get("family", ""), rec.get("format")
-    comfy_name = (rec.get("comfy") or {}).get("name")
+    kind = rec.get("kind")
+    stage_key = {"llm": "script_model", "tts": "voice_model", "image": "keyframes_model", "video": "motion_model",
+                 "stt": "caption_model"}.get(kind or "")
     note = ""
-    if kind == "llm" and fmt == "ollama":
-        sm.llm.backend, sm.llm.model = "ollama", rec["name"]
-    elif kind == "llm":
-        sm.llm.backend = "openai_compat"
-        sm.llm.model = ""
-        note = "Load this GGUF in LM Studio / llama.cpp server, then ReelForge uses the server's loaded model."
-    elif kind == "tts" and fam == "kokoro":
-        sm.tts.backend, sm.tts.model_path = "kokoro_onnx", rec["path"]
-        sm.tts.voices_path = rec.get("details", {}).get("voices_file") or sm.tts.voices_path
-    elif kind == "tts" and fam == "piper":
-        sm.tts.backend, sm.tts.model_path = "piper", rec["path"]
-    elif kind == "stt" and fam == "faster_whisper":
-        sm.align.backend, sm.align.model_path = "faster_whisper", rec["path"]
-    elif kind == "image" and comfy_name:
-        role = rec.get("details", {}).get("role")
-        if fam == "flux":
-            sm.image.backend, sm.image.template = "comfyui", "flux_schnell_gguf_t2i"
-            sm.image.models["unet_name"] = comfy_name
-            if rec.get("format") != "gguf":
-                note = "The built-in FLUX template loads GGUF files; for .safetensors use a custom workflow."
-        elif fam in ("sdxl", "sd15", "sd", "sd2") and role == "checkpoint":
-            sm.image.backend = "comfyui"
-            sm.image.template = "sd15_t2i" if fam in ("sd15", "sd", "sd2") else "sdxl_t2i"
-            sm.image.models["ckpt_name"] = comfy_name
-        else:
-            raise ValidationFailed(f"No built-in template for this {fam or 'image'} model; add a custom ComfyUI workflow.")
-    elif kind == "video" and comfy_name and fam == "wan22_5b":
-        sm.video.backend = "comfyui"
-        sm.video.template = "wan22_ti2v_5b_gguf_i2v" if fmt == "gguf" else "wan22_ti2v_5b_i2v"
-        sm.video.models["unet_name"] = comfy_name
-    elif kind == "vae" and comfy_name:
-        if fam == "flux_vae":
+    if stage_key:
+        compat = check_assignment(stage_key, rec)
+        if not compat.ok:
+            raise ValidationFailed(compat.errors[0], details={"errors": compat.errors})
+        setattr(app.model_map, stage_key, model_id)
+        note = " ".join(compat.warnings[:1])
+    else:
+        sm = app.stage_models
+        comfy_name = (rec.get("comfy") or {}).get("name")
+        fam = rec.get("family", "")
+        if kind == "vae" and comfy_name and fam == "flux_vae":
             sm.image.models["vae_name"] = comfy_name
-        elif fam == "wan22_vae":
+        elif kind == "vae" and comfy_name and fam == "wan22_vae":
             sm.video.models["vae_name"] = comfy_name
-        else:
-            raise ValidationFailed("This VAE does not match a built-in template slot.")
-    elif kind == "text_encoder" and comfy_name:
-        if fam == "t5xxl":
+        elif kind == "text_encoder" and comfy_name and fam == "t5xxl":
             sm.image.models["clip_name1"] = comfy_name
-        elif fam == "clip_l":
+        elif kind == "text_encoder" and comfy_name and fam == "clip_l":
             sm.image.models["clip_name2"] = comfy_name
-        elif fam == "umt5":
+        elif kind == "text_encoder" and comfy_name and fam == "umt5":
             sm.video.models["clip_name"] = comfy_name
         else:
-            raise ValidationFailed("This text encoder does not match a built-in template slot.")
-    else:
-        raise ValidationFailed("ReelForge cannot use this model directly (see its notes).")
-    app.stage_models = sm
+            raise ValidationFailed("ReelForge cannot use this model directly (see its notes).")
+        app.stage_models = sm
     save_app_settings(state.db, app)
     return {"note": note, **stages(None, state)}
 
@@ -306,7 +286,10 @@ async def comfy_templates(project: str | None = None, state: AppState = Depends(
 def tts_voices(project: str | None = None, state: AppState = Depends(get_state)) -> dict[str, Any]:
     app = state.settings()
     cfg = _project_cfg(state, project)
-    sm = effective_stage_models(app, cfg)
+    try:
+        sm = resolve_stage_models(app, cfg, state.db).sm
+    except ReelForgeError as exc:
+        return {"backend": None, "voices": [], "error": exc.message}
     factory = BackendFactory(app, state.env, sm)
     try:
         backend = factory.tts()

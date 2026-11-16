@@ -83,13 +83,13 @@ export function BriefForm({ value, onChange, project, showIdea = true }: { value
         <Field label="Tone">
           <input className="input" value={b.tone ?? ""} onChange={(e) => set("tone", e.target.value)} placeholder="eerie, uplifting, curious…" />
         </Field>
-        <Field label={`Target length: ${b.target_duration_s ?? 45}s`} hint="Reels/Shorts work best between 20 and 60 seconds.">
+        <Field label={`Target narration length: ${b.target_duration_s ?? 45} s (15–90)`} hint={`The script is written for ≈ 2.4 words/s (≈ ${Math.round((b.target_duration_s ?? 45) * 2.4)} words). The real length is measured from the generated audio. Reels / Shorts / TikTok: keep ≤ 90 s.`}>
           <input type="range" min={15} max={90} step={5} className="w-full accent-violet-600" value={b.target_duration_s ?? 45} onChange={(e) => set("target_duration_s", Number(e.target.value))} />
         </Field>
         <Field label="Voice">
           <Select value={curVoice} onChange={(v) => nested("voice", { voice_id: v })} options={voiceOpts} />
         </Field>
-        <Field label={`Voice speed: ${(b.voice?.speed ?? 1).toFixed(2)}×`}>
+        <Field label={`Speaking rate: ${(b.voice?.speed ?? 1).toFixed(2)}× (0.70–1.30)`} hint="Rate multiplier passed to the TTS engine; 1.00 = the model's native pace.">
           <input type="range" min={0.7} max={1.3} step={0.05} className="w-full accent-violet-600" value={b.voice?.speed ?? 1} onChange={(e) => nested("voice", { speed: Number(e.target.value) })} />
         </Field>
       </div>
@@ -118,15 +118,15 @@ export function BriefForm({ value, onChange, project, showIdea = true }: { value
             ]}
           />
         </Field>
-        <Field label="Motion" hint="Ken Burns needs no model and is the safest choice on 6 GB.">
+        <Field label="Scene motion" hint="Ken Burns = FFmpeg zoompan with eased pan/zoom (0 GB VRAM). AI motion = image-to-video clips through the model assigned in Models → Workflow models; clips are stretched ≤ 1.25× or ping-pong looped to fill the scene.">
           <Select
             value={b.motion_mode ?? "kenburns"}
             onChange={(v) => set("motion_mode", v)}
             options={[
-              { value: "kenburns", label: "Ken Burns pan & zoom (no model)" },
-              { value: "ai_selected", label: "AI motion for selected scenes" },
-              { value: "ai_all", label: "AI motion for every scene (slow)" },
-              { value: "static", label: "Static images" },
+              { value: "kenburns", label: "Ken Burns zoompan (no model)" },
+              { value: "ai_selected", label: "AI image-to-video, flagged scenes only" },
+              { value: "ai_all", label: "AI image-to-video, every scene (slow)" },
+              { value: "static", label: "Static keyframes (no motion)" },
             ]}
           />
         </Field>
@@ -134,7 +134,7 @@ export function BriefForm({ value, onChange, project, showIdea = true }: { value
           <Select
             value={b.quality_profile ?? "safe"}
             onChange={(v) => set("quality_profile", v)}
-            options={(info.data?.profiles ?? []).map((p) => ({ value: p.id, label: p.label }))}
+            options={(info.data?.profiles ?? []).map((p) => ({ value: p.id, label: `${p.label} — keyframes ${p.keyframe[0]}×${p.keyframe[1]}, clips ${p.video[0]}×${p.video[1]} · ${p.frames} frames` }))}
           />
         </Field>
       </div>
@@ -160,7 +160,7 @@ export function BriefForm({ value, onChange, project, showIdea = true }: { value
                 ]}
               />
             </Field>
-            <Field label={`Words per caption: ${b.captions?.max_words ?? 4}`}>
+            <Field label={`Max words per caption block: ${b.captions?.max_words ?? 4} (1–8)`} hint="Blocks also stop at ≈ 18 characters per line, 2 lines and 0.6–2.5 s on screen.">
               <input type="range" min={1} max={8} className="w-full accent-violet-600" value={b.captions?.max_words ?? 4} onChange={(e) => nested("captions", { max_words: Number(e.target.value) })} />
             </Field>
             <div className="space-y-2 pt-5">
@@ -170,16 +170,16 @@ export function BriefForm({ value, onChange, project, showIdea = true }: { value
           </div>
         </div>
         <div className="space-y-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
-          <Toggle checked={b.music?.enabled ?? false} onChange={(v) => nested("music", { enabled: v })} label="Background music" hint="Ducked automatically under the voice." />
+          <Toggle checked={b.music?.enabled ?? false} onChange={(v) => nested("music", { enabled: v })} label="Background music" hint="Looped, faded and mixed with the narration, then normalised to the loudness target in Settings." />
           <div className={cx("grid gap-3 sm:grid-cols-2", !(b.music?.enabled ?? false) && "opacity-50")}>
             <Field label="Track" hint={project ? "Upload your own tracks in Projects → Assets." : undefined} className="sm:col-span-2">
               <Select value={b.music?.track ?? "builtin:ambient_pad"} onChange={(v) => nested("music", { track: v })} options={trackOpts} />
             </Field>
-            <Field label={`Music volume: ${b.music?.volume_db ?? -20} dB`}>
+            <Field label={`Music gain: ${b.music?.volume_db ?? -20} dB (−40…−6)`} hint="Applied to the track before ducking and the final loudnorm pass.">
               <input type="range" min={-40} max={-6} className="w-full accent-violet-600" value={b.music?.volume_db ?? -20} onChange={(e) => nested("music", { volume_db: Number(e.target.value) })} />
             </Field>
             <div className="pt-5">
-              <Toggle checked={b.music?.ducking ?? true} onChange={(v) => nested("music", { ducking: v })} label="Duck under voice" />
+              <Toggle checked={b.music?.ducking ?? true} onChange={(v) => nested("music", { ducking: v })} label="Sidechain-duck under voice" hint="sidechaincompress: threshold 0.03, ratio 8:1, attack 20 ms, release 400 ms." />
             </div>
           </div>
         </div>
@@ -189,11 +189,11 @@ export function BriefForm({ value, onChange, project, showIdea = true }: { value
         <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
         <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Toggle checked={b.auto_approve ?? false} onChange={(v) => set("auto_approve", v)} label="Skip approval steps" hint="Run straight through script and final review (good for batches)." />
-          <Toggle checked={b.fit_to_duration ?? false} onChange={(v) => set("fit_to_duration", v)} label="Fit voice to target length" hint="Re-speaks once with adjusted speed (0.85–1.2×)." />
-          <Field label={`Pause between scenes: ${(b.scene_gap_s ?? 0.25).toFixed(2)}s`}>
+          <Toggle checked={b.fit_to_duration ?? false} onChange={(v) => set("fit_to_duration", v)} label="Fit voice to target length" hint="If the narration is > 15 % off the target, re-synthesises once with the speaking rate clamped to 0.85–1.20×." />
+          <Field label={`Silence between scenes: ${(b.scene_gap_s ?? 0.25).toFixed(2)} s (0–1)`}>
             <input type="range" min={0} max={1} step={0.05} className="w-full accent-violet-600" value={b.scene_gap_s ?? 0.25} onChange={(e) => set("scene_gap_s", Number(e.target.value))} />
           </Field>
-          <Field label="Seed (optional)" hint="Same seed + same prompts = same images.">
+          <Field label="Base RNG seed (integer, optional)" hint="Per-scene seeds are derived from it. Same seed + prompts + model + sampler settings = same keyframes.">
             <input className="input" type="number" value={b.seed ?? ""} onChange={(e) => set("seed", e.target.value === "" ? null : Number(e.target.value))} />
           </Field>
           <Field label="Notes" className="sm:col-span-2">

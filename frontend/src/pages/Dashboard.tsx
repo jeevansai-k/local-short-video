@@ -122,7 +122,7 @@ export default function Dashboard() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Stories" value={project.data.project.story_count} />
             <Stat label="Exported reels" value={project.data.project.reel_count} />
-            <Stat label="Mode" value={settings.data?.settings.mode === "mock" ? "Mock" : "Real"} sub={settings.data?.settings.default_profile + " profile"} />
+            <Stat label="Quality profile" value={settings.data?.settings.default_profile ?? "—"} sub={`${settings.data?.settings.video_codec === "hevc" ? "H.265" : "H.264"} · ${settings.data?.settings.encode_backend ?? "auto"} encoder`} />
             <Stat label="Default length" value={`${project.data.config.defaults.target_duration_s ?? 45}s`} sub={project.data.config.defaults.tone} />
           </div>
         </Card>

@@ -151,7 +151,7 @@ def check_system(install: bool) -> None:
                            capture_output=True, text=True).stdout.strip()
         record("ok", "NVIDIA driver", q or "found")
     else:
-        record("info", "NVIDIA driver", "nvidia-smi not found (mock mode works; real models need the NVIDIA driver)")
+        record("info", "NVIDIA driver", "nvidia-smi not found (AI models need the NVIDIA driver; video encoding will use the CPU)")
 
     if not shutil.which("ollama") and install and IS_WIN:
         try_install(["winget", "install", "-e", "--id", "Ollama.Ollama", "--accept-source-agreements",
@@ -237,7 +237,7 @@ def main() -> int:
     for status, item, detail in results:
         print(f" {icons[status]} {item:<18} {detail}")
     start = r".\start.bat" if IS_WIN else "./start.sh"
-    print(f"\n Next: run {start}  ->  http://127.0.0.1:8000  (starts in mock mode; no models needed)")
+    print(f"\n Next: run {start}  ->  http://127.0.0.1:8000  (then open Models and assign a model to each stage)")
     print(" Models are never downloaded by this script - see docs/MODELS.md.")
     return 1 if any(s == "missing" for s, *_ in results) else 0
 

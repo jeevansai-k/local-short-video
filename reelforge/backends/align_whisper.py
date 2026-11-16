@@ -21,7 +21,10 @@ class FasterWhisperAligner(AlignBackend):
     name = "faster_whisper"
     heavy = True
 
-    def __init__(self, model_path: str, *, device: str = "cpu", compute_type: str = "int8") -> None:
+    def __init__(self, model_path: str, *, device: str = "cpu", compute_type: str = "int8", beam_size: int = 5,
+                 vad_filter: bool = False) -> None:
+        self.beam_size = beam_size
+        self.vad_filter = vad_filter
         self.model_path = Path(model_path).expanduser() if model_path else None
         self.device = device
         self.compute_type = compute_type
@@ -68,7 +71,7 @@ class FasterWhisperAligner(AlignBackend):
         if lang == "other":
             lang = None
         segments, _info = self._model.transcribe(str(audio_path), language=lang, word_timestamps=True,
-                                                 beam_size=1, vad_filter=False)
+                                                 beam_size=self.beam_size, vad_filter=self.vad_filter)
         out: list[tuple[str, float, float]] = []
         for seg in segments:
             if cancel():

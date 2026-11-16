@@ -12,9 +12,11 @@ from ..config import Settings
 from ..errors import JobCancelled, JobPaused, ValidationFailed
 from ..jobs.events import JobEvents
 from ..jobs.queue import JobQueue
+from ..media.encoders import EncoderChoice
 from ..media.ffmpeg import FFmpegInfo, locate
 from ..projects.manager import ProjectManager
 from ..projects.stories import StoryPaths, StoryStore
+from ..runtime.encode_plan import plan_for_settings
 from ..runtime.estimates import Estimator
 from ..runtime.manager import ModelRuntimeManager
 from ..runtime.profiles import QualityProfile, output_size
@@ -72,6 +74,7 @@ class RunContext:
     factory: BackendFactory
     estimator: Estimator
     plan: dict[str, Any] = field(default_factory=dict)
+    bindings: list[dict[str, Any]] = field(default_factory=list)
     fps: int = 30
     weights: dict[str, float] = field(default_factory=dict)
     order: list[str] = field(default_factory=list)
@@ -91,6 +94,16 @@ class RunContext:
         if self._ffmpeg is None:
             self._ffmpeg = locate(self.env.ffmpeg_path, self.env.ffprobe_path)
         return self._ffmpeg
+
+    def encoder_choice(self, codec: str | None = None, *, announce: bool = False) -> EncoderChoice:
+        """GPU-first encoder for the next FFmpeg job, decided from live VRAM (see media/encoders.py)."""
+        choice = plan_for_settings(self.app, self.env, self.ffmpeg(), codec=codec, current_model=self.runtime.current)
+        if announce:
+            self.log(f"Encoding backend: {choice.label} - {choice.encoder}. {choice.reason}",
+                     "warning" if choice.fallback and "VRAM" in choice.label else "info")
+            self.events.emit("encode.backend", f"Encoding with {choice.label}", stage=self.current_stage or None,
+                             data=choice.to_dict())
+        return choice
 
     def script(self) -> Script:
         s = self.store.read_script(self.story_id)

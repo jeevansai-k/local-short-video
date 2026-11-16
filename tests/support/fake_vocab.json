@@ -1,0 +1,222 @@
+{
+ "horror": {
+  "hooks": [
+   "Nobody believed {kw} could be real.",
+   "They told me never to go near {kw} after dark.",
+   "Every night at 3 AM, {kw} begins again."
+  ],
+  "beats": [
+   "The first sign was small: {kw} moved when no one was watching.",
+   "I found a note that read: do not trust the silence.",
+   "The lights flickered, and the air turned cold around {kw}.",
+   "Footsteps followed me, matching every step I took.",
+   "The old photographs showed the same shadow, year after year.",
+   "Something behind the door whispered my name.",
+   "I ran, but the hallway kept getting longer.",
+   "Then the phone rang. It was my own number."
+  ],
+  "endings": [
+   "And {kw} is still waiting for the next visitor.",
+   "I never went back. But something came with me."
+  ],
+  "subjects": [
+   "an abandoned house",
+   "a foggy forest path",
+   "a flickering hallway",
+   "an old rotary phone",
+   "a dusty attic window",
+   "a lone figure in the mist"
+  ],
+  "lighting": [
+   "cold moonlight",
+   "a single flickering bulb",
+   "dim candlelight",
+   "pale fog glow"
+  ],
+  "palette": [
+   [
+    14,
+    18,
+    28
+   ],
+   [
+    70,
+    22,
+    30
+   ]
+  ]
+ },
+ "motivation": {
+  "hooks": [
+   "Everyone said {kw} was impossible.",
+   "This is what {kw} taught me about never quitting.",
+   "One small decision about {kw} changed everything."
+  ],
+  "beats": [
+   "At first, every attempt at {kw} failed.",
+   "The doubts were louder than the dreams.",
+   "But every morning, the work continued, one step at a time.",
+   "Progress was invisible, until suddenly it was not.",
+   "The turning point came from a single lesson about {kw}.",
+   "Discipline beat motivation on the hardest days.",
+   "Small wins stacked into something big."
+  ],
+  "endings": [
+   "Start today. Your future self is watching.",
+   "The secret was never talent. It was showing up."
+  ],
+  "subjects": [
+   "a runner at sunrise",
+   "a climber on a mountain ridge",
+   "a quiet desk with an open notebook",
+   "a city skyline at dawn",
+   "hands planting a small tree"
+  ],
+  "lighting": [
+   "golden hour sunlight",
+   "soft morning light",
+   "warm backlight",
+   "bright clear sky"
+  ],
+  "palette": [
+   [
+    255,
+    170,
+    60
+   ],
+   [
+    90,
+    40,
+    120
+   ]
+  ]
+ },
+ "history": {
+  "hooks": [
+   "In the history of {kw}, one moment changed everything.",
+   "Few people know the real story of {kw}.",
+   "This forgotten chapter of {kw} sounds like fiction."
+  ],
+  "beats": [
+   "It began in a time of uncertainty and change.",
+   "Leaders argued while ordinary people waited.",
+   "A single decision about {kw} set events in motion.",
+   "Messengers carried news across great distances.",
+   "What followed surprised even the people who were there.",
+   "Historians still debate what really happened."
+  ],
+  "endings": [
+   "And that is how {kw} shaped the world we know.",
+   "History rarely repeats, but it often rhymes."
+  ],
+  "subjects": [
+   "an ancient city at dusk",
+   "a candlelit council chamber",
+   "a ship on stormy seas",
+   "a messenger on horseback",
+   "an old map on a wooden table"
+  ],
+  "lighting": [
+   "dramatic candlelight",
+   "stormy daylight",
+   "warm lantern glow",
+   "low sunset light"
+  ],
+  "palette": [
+   [
+    120,
+    80,
+    40
+   ],
+   [
+    30,
+    30,
+    50
+   ]
+  ]
+ },
+ "ai_facts": {
+  "hooks": [
+   "Here is something about {kw} most people get wrong.",
+   "{kw} explained in under a minute.",
+   "Three facts about {kw} that sound made up."
+  ],
+  "beats": [
+   "First, {kw} does not think the way humans do.",
+   "It learns patterns from huge amounts of examples.",
+   "Training can take weeks on thousands of chips.",
+   "But running a small model can fit on a laptop.",
+   "The tricky part is knowing when it is wrong.",
+   "That is why people still check the results."
+  ],
+  "endings": [
+   "Follow for more facts about {kw}.",
+   "Now you know more about {kw} than most people."
+  ],
+  "subjects": [
+   "a glowing neural network",
+   "a laptop with code on screen",
+   "a robot hand touching a human hand",
+   "a futuristic server room",
+   "floating holographic charts"
+  ],
+  "lighting": [
+   "neon blue light",
+   "soft studio light",
+   "purple rim light",
+   "bright clean light"
+  ],
+  "palette": [
+   [
+    20,
+    30,
+    70
+   ],
+   [
+    0,
+    180,
+    200
+   ]
+  ]
+ },
+ "custom": {
+  "hooks": [
+   "This is the story of {kw}.",
+   "You will not believe what happened with {kw}."
+  ],
+  "beats": [
+   "It started on an ordinary day.",
+   "Then something unexpected happened with {kw}.",
+   "Nobody was ready for what came next.",
+   "Step by step, the truth came out.",
+   "And the ending changed everything."
+  ],
+  "endings": [
+   "That is the story of {kw}.",
+   "Would you have done the same?"
+  ],
+  "subjects": [
+   "a city street",
+   "a quiet room",
+   "an open landscape",
+   "a close-up portrait"
+  ],
+  "lighting": [
+   "natural daylight",
+   "soft window light",
+   "evening light"
+  ],
+  "palette": [
+   [
+    40,
+    60,
+    90
+   ],
+   [
+    200,
+    120,
+    80
+   ]
+  ]
+ }
+}

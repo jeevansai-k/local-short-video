@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useEvents } from "../api/events";
-import { useProjects, useSettings } from "../api/hooks";
+import { useProjects } from "../api/hooks";
 import { useToast } from "./feedback";
 import { Badge, cx } from "./ui";
 
@@ -139,8 +139,6 @@ function ProjectSwitcher() {
 export function Layout({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const loc = useLocation();
-  const settings = useSettings();
-  const mode = settings.data?.settings.mode;
   useEffect(() => setOpen(false), [loc.pathname]);
   const sidebar = (
     <nav className="flex h-full flex-col gap-1 p-3" aria-label="Main">
@@ -177,13 +175,6 @@ export function Layout({ children }: { children: ReactNode }) {
         </Link>
         <div className="flex flex-wrap items-center gap-2">
           <WorkerPill />
-          {mode && (
-            <Link to="/settings">
-              <Badge tone={mode === "mock" ? "warning" : "success"} title="Change in Settings">
-                {mode === "mock" ? "MOCK MODE" : "REAL MODELS"}
-              </Badge>
-            </Link>
-          )}
         </div>
       </div>
     </nav>
@@ -215,15 +206,6 @@ export function Layout({ children }: { children: ReactNode }) {
             <ThemeToggle />
           </div>
         </header>
-        {mode === "mock" && (
-          <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
-            Mock mode: no AI models are used. Placeholder visuals, tone "speech" and a template script let you test everything. Switch to real models in{" "}
-            <Link className="underline" to="/settings">
-              Settings
-            </Link>
-            .
-          </div>
-        )}
         <main className="min-w-0 flex-1 overflow-x-hidden px-3 py-4 sm:px-6 sm:py-6">{children}</main>
       </div>
     </div>

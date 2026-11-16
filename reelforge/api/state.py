@@ -36,7 +36,7 @@ class AppState:
         self.supervisor = WorkerSupervisor(env, self.db, self.queue)
         self.supervisor.enabled = env.autostart_worker and start_worker
         self.downloads = DownloadManager(self.db, env, settings_loader=self.settings, publish=self.hub.publish,
-                                         allowed_roots=self.download_roots, on_complete=self._download_done)
+                                         on_complete=self._download_done)
         self._tasks: list[asyncio.Task] = []
         self._stop = asyncio.Event()
         self.latest_resources: dict[str, Any] | None = None
@@ -44,16 +44,17 @@ class AppState:
     def settings(self) -> AppSettings:
         return load_app_settings(self.db)
 
-    def download_roots(self) -> list[Path]:
-        roots = [self.env.models_path]
-        roots += [Path(f["path"]) for f in self.scanner.folders()]
-        return roots
-
     def _download_done(self, row: dict[str, Any]) -> None:
+        """Index every finished download so it shows up in Models (and the stage selectors) immediately."""
+        reserve = self.settings().vram_reserve_gb
         try:
-            self.scanner.scan(reserve_gb=self.settings().vram_reserve_gb)
-        except Exception as exc:  # scan already running etc.
-            log.debug("post-download rescan skipped: %s", exc)
+            if row.get("kind") == "http" and row.get("dest"):
+                self.scanner.register_download(Path(row["dest"]), reserve_gb=reserve)
+            else:  # Ollama pull: the model lives in Ollama's store
+                self.scanner.scan(reserve_gb=reserve)
+        except Exception as exc:
+            log.warning("Could not index the downloaded model: %s", exc)
+            self.hub.publish({"type": "download_index_failed", "id": row.get("id"), "error": str(exc)})
 
     def resource_paths(self) -> dict[str, Path]:
         return {"projects": self.env.projects_path, "models": self.env.models_path}

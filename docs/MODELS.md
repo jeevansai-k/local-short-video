@@ -1,8 +1,9 @@
 # Adding real models (and RTX 3050 6 GB settings)
 
-Mock mode works with no models at all. When you are ready, add models **one stage at a time** — every stage
-can stay on *Mock* while you test the others. Nothing is downloaded automatically: either put the files on
-disk yourself, or approve each file in the **Downloads** page (off by default; see Settings).
+ReelForge runs real models only. Add the models for the stages you want, then bind **one model per stage** in
+**Models → Workflow models** (see [WORKFLOW_AND_ENCODING.md](WORKFLOW_AND_ENCODING.md)). Nothing is downloaded
+automatically: either put the files on disk yourself, or approve each file in the **Downloads** page (off by default;
+see Settings) — it can save to any folder and registers the finished file for you.
 
 | Stage | Engine | Recommended for 6 GB | Where the files go |
 |---|---|---|---|
@@ -44,9 +45,10 @@ Sources (all shown again, with license and checksum, in the download dialog):
    buttons. Scanning only reads file headers.
 2. Check the table: type, size, *VRAM est.*, the **6 GB fit** badge, and red *Missing:* lines (e.g. a FLUX
    model without its VAE).
-3. Click **Use** on a model to fill in the matching stage setting, or set it by hand in **Stage assignment**.
-4. **Settings → Mode → Real models.** Stages still set to *Mock* stay mock.
-5. Start a story. The confirmation dialog shows, per stage, which model loads, whether it fits in memory,
+3. Open **Models → Workflow models** and choose a model for each stage (or click **Use** on a model in the table).
+   **Save workflow**; the "What the next run will use" card confirms the bindings or lists what is missing.
+   Steps, CFG, context size, beam size … live in **Models → Stage parameters**.
+4. Start a story. The confirmation dialog shows, per stage, which model loads, whether it fits in memory,
    and how long it may take.
 
 ## 1. Script writer — Ollama
@@ -68,7 +70,7 @@ Sources (all shown again, with license and checksum, in the download dialog):
    ollama pull qwen3:4b
    ```
    or approve it in **Downloads** (Ollama pulls it and verifies every layer).
-4. **Models → Stage assignment → Script writer**: Backend *Ollama*, Model `qwen3:4b`, Context 4096.
+4. **Models → Workflow models → Script writer**: choose `qwen3:4b`; **Stage parameters → 1**: context 4096.
 
 ReelForge sends a JSON schema so the model returns valid JSON, disables "thinking" for models that
 support it, unloads the model right after the script (`keep_alive: 0`), and repairs/re-asks up to twice.
@@ -107,7 +109,7 @@ Kokoro runs on the **CPU** by default (0 VRAM, several times faster than real ti
    Or enable **Settings → Managed ComfyUI** with that command so ReelForge starts it for image/video
    stages and stops it afterwards (guaranteed VRAM release).
 5. Add `ComfyUI/models` in **Models → Model folders**; click **Use** on the FLUX GGUF, the VAE, the T5 and
-   CLIP-L files (or pick them in **Stage assignment → Keyframe images**, where the drop-downs list exactly
+   CLIP-L files (they are picked automatically; override them in **Stage parameters → Keyframe images**, where the drop-downs list exactly
    the files ComfyUI can load while it is running).
 6. Before each run ReelForge validates the workflow against ComfyUI (`/object_info`) and tells you exactly
    which node or file is missing.
@@ -122,7 +124,7 @@ Ken Burns pan & zoom for free.
 
 1. Files: `Wan2.2-TI2V-5B-Q4_K_M.gguf` → `models/unet`, `wan2.2_vae.safetensors` → `models/vae`
    (the Wan **2.1** VAE does not work with the 5B model), UMT5 encoder → `models/text_encoders`.
-2. **Stage assignment → AI motion**: Backend *ComfyUI*, template `wan22_ti2v_5b_gguf_i2v`, check the slots.
+2. **Workflow models → AI motion**: choose the Wan model; the template `wan22_ti2v_5b_gguf_i2v` and its slots are filled for you.
 3. In the brief choose *Motion: AI motion for selected scenes* and switch on *AI motion* for the scenes you
    want (Story Studio). *Max AI scenes per reel* caps it.
 4. Clips are generated as PNG frames (33 frames, 24 fps on the Safe/Balanced profiles) and conformed to the
@@ -130,7 +132,7 @@ Ken Burns pan & zoom for free.
 
 ## 5. Caption timing (optional) — faster-whisper
 
-Captions are timed from the voice audio by default (exact with mock/Kokoro sentence timing, estimated per
+Captions are timed from the voice audio by default (exact with Kokoro word timings, estimated per
 word). For word-accurate timing put a faster-whisper folder (`config.json`, `model.bin`, `tokenizer.json`,
 `vocabulary.txt`) somewhere, scan it, click **Use**. It runs on the CPU with int8; captions keep the script's
 spelling and only borrow Whisper's timing.

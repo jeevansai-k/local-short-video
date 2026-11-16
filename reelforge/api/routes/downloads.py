@@ -3,15 +3,13 @@ without an explicit, per-file approval request."""
 
 from __future__ import annotations
 
-import hashlib
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi import APIRouter, Body, Depends
 from pydantic import BaseModel
 
+from ...downloads.destination import ensure_directory, inspect_directory, resolve_directory
 from ...downloads.inspect import inspect_hf, inspect_ollama, inspect_url
 from ...downloads.policy import check_allowed, tier_for_url
 from ...errors import DownloadError, NotFound, ValidationFailed
@@ -19,26 +17,6 @@ from ...models.catalog import catalog_entry, load_catalog
 from ..state import AppState, get_state
 
 router = APIRouter(tags=["downloads"])
-MOCK_BLOCK = 1024 * 1024
-
-
-@lru_cache(maxsize=1)
-def _mock_block() -> bytes:
-    import numpy as np
-
-    return np.random.RandomState(42).bytes(MOCK_BLOCK)
-
-
-@lru_cache(maxsize=8)
-def _mock_sha(size: int) -> str:
-    h = hashlib.sha256()
-    block = _mock_block()
-    full, rest = divmod(size, MOCK_BLOCK)
-    for _ in range(full):
-        h.update(block)
-    h.update(block[:rest])
-    return h.hexdigest()
-
 
 class SourceBody(BaseModel):
     catalog_id: str | None = None
@@ -96,16 +74,9 @@ def _destinations(state: AppState, hint: str | None) -> list[dict[str, str]]:
     return uniq
 
 
-def _inspect(state: AppState, src: dict[str, Any], request: Request | None = None) -> dict[str, Any]:
+def _inspect(state: AppState, src: dict[str, Any]) -> dict[str, Any]:
     t = src.get("type")
     token = state.env.hf_token.get_secret_value() if state.env.hf_token else None
-    if t == "mock":
-        size = 32 * 1024 * 1024
-        base = state.env.base_url
-        return {"files": [{"file": "reelforge-test-download.bin", "url": f"{base}/api/downloads/_mock_blob?size={size}",
-                           "size_bytes": size, "sha256": _mock_sha(size)}],
-                "license": "n/a", "tier": "official", "publisher": "ReelForge (local)", "gated": False,
-                "needs_token": False, "local_test": True}
     if state.env.offline:
         raise DownloadError("Offline mode (RF_OFFLINE=true): cannot contact download sources.", code="download_blocked")
     if t == "hf":
@@ -137,10 +108,27 @@ def _inspect(state: AppState, src: dict[str, Any], request: Request | None = Non
     raise ValidationFailed(f"Unknown source type '{t}'.")
 
 
+class DestinationBody(BaseModel):
+    path: str
+    size_bytes: int | None = None
+
+
+@router.post("/downloads/check-destination")
+def check_destination(body: DestinationBody, state: AppState = Depends(get_state)) -> dict[str, Any]:
+    """Live validation for the folder picker: exists / will be created / writable / enough space."""
+    try:
+        path = resolve_directory(body.path, state.env.models_path)
+    except ValidationFailed as exc:
+        return {"path": body.path, "ok": False, "problems": [exc.message], "will_create": False, "writable": False}
+    rep = inspect_directory(path, body.size_bytes)
+    rep["registered"] = state.scanner.covering_folder(path) is not None
+    return rep
+
+
 @router.get("/downloads/catalog")
 def catalog(state: AppState = Depends(get_state)) -> dict[str, Any]:
     app = state.settings()
-    return {"entries": load_catalog(include_mock=True), "allow_downloads": app.allow_downloads,
+    return {"entries": load_catalog(), "allow_downloads": app.allow_downloads,
             "allow_third_party": app.allow_third_party_downloads, "offline": state.env.offline,
             "hf_token_set": state.env.hf_token is not None}
 
@@ -152,15 +140,15 @@ def inspect(body: SourceBody, state: AppState = Depends(get_state)) -> dict[str,
     app = state.settings()
     policy: dict[str, Any] = {"allowed": True, "reason": None,
                               "needs_third_party_ack": info["tier"] in ("community", "third_party")}
-    if src.get("type") != "mock":
-        try:
-            check_allowed(app, state.env, tier=info["tier"], acknowledged_third_party=True,
-                          url=(info["files"][0]["url"] if info.get("files") else None))
-        except DownloadError as exc:
-            policy.update(allowed=False, reason=exc.message)
+    try:
+        check_allowed(app, state.env, tier=info["tier"], acknowledged_third_party=True,
+                      url=(info["files"][0]["url"] if info.get("files") else None))
+    except DownloadError as exc:
+        policy.update(allowed=False, reason=exc.message)
     total = sum((f.get("size_bytes") or 0) for f in info.get("files", [])) or info.get("size_bytes")
     return {"source": src, "entry": entry, **info, "total_bytes": total, "policy": policy,
-            "destinations": _destinations(state, (entry or {}).get("dest_hint")) if src.get("type") != "ollama" else []}
+            "destinations": _destinations(state, (entry or {}).get("dest_hint")) if src.get("type") != "ollama" else [],
+            "default_folder": str(state.env.models_path / "downloads")}
 
 
 @router.post("/downloads")
@@ -170,12 +158,11 @@ def create(body: CreateBody, state: AppState = Depends(get_state)) -> dict[str, 
     src, entry = _resolve_source(body)
     info = _inspect(state, src)  # re-inspect server-side: never trust client-supplied sizes/hashes
     app = state.settings()
-    if src.get("type") != "mock":
-        check_allowed(app, state.env, tier=info["tier"], acknowledged_third_party=body.acknowledge_third_party,
-                      url=(info["files"][0]["url"] if info.get("files") else None))
-        if info.get("needs_token"):
-            raise DownloadError("This repository is gated: accept its license on huggingface.co and add HF_TOKEN to .env.",
-                                code="download_blocked")
+    check_allowed(app, state.env, tier=info["tier"], acknowledged_third_party=body.acknowledge_third_party,
+                  url=(info["files"][0]["url"] if info.get("files") else None))
+    if info.get("needs_token"):
+        raise DownloadError("This repository is gated: accept its license on huggingface.co and add HF_TOKEN to .env.",
+                            code="download_blocked")
     title = (entry or {}).get("title") or (src.get("model") or src.get("file") or src.get("url") or "download")
     created = []
     if src.get("type") == "ollama":
@@ -185,12 +172,15 @@ def create(body: CreateBody, state: AppState = Depends(get_state)) -> dict[str, 
     else:
         if not body.dest_folder:
             raise ValidationFailed("Choose a destination folder.")
+        # validate the folder once for the whole set (permissions, mkdir -p, free space for ALL files)
+        total = sum((f.get("size_bytes") or 0) for f in info["files"]) or None
+        ensure_directory(resolve_directory(body.dest_folder, state.env.models_path), total)
         for f in info["files"]:
-            dest = state.downloads.resolve_dest(body.dest_folder, f["file"])
+            dest = state.downloads.resolve_dest(body.dest_folder, f["file"], f.get("size_bytes"))
             created.append(state.downloads.create(
                 kind="http", title=f"{title} - {f['file']}" if len(info["files"]) > 1 else title, url=f["url"],
                 dest=dest, size=f.get("size_bytes"), sha256=f.get("sha256"), tier=info["tier"],
-                license_=info["license"], extra={"local_test": bool(info.get("local_test")), "source": src}))
+                license_=info["license"], extra={"source": src}))
     return {"downloads": created}
 
 
@@ -219,36 +209,3 @@ def action(did: str, action: str, body: dict[str, Any] = Body(default={}),
 def remove(did: str, state: AppState = Depends(get_state)) -> dict[str, bool]:
     state.downloads.remove(did)
     return {"ok": True}
-
-
-@router.get("/downloads/_mock_blob")
-def mock_blob(request: Request, size: int = 32 * 1024 * 1024) -> Response:
-    """Local test file (deterministic bytes) with HTTP Range support."""
-    size = max(1, min(size, 256 * 1024 * 1024))
-    start, end = 0, size - 1
-    status = 200
-    rng = request.headers.get("range")
-    if rng and rng.startswith("bytes="):
-        a, _, b = rng[6:].partition("-")
-        start = int(a or 0)
-        end = int(b) if b else size - 1
-        if start >= size:
-            return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
-        status = 206
-    block = _mock_block()
-
-    def gen():
-        import time as _t
-
-        pos = start
-        while pos <= end:
-            off = pos % MOCK_BLOCK
-            n = min(MOCK_BLOCK - off, end - pos + 1, 256 * 1024)
-            yield block[off:off + n]
-            pos += n
-            _t.sleep(0.02)  # throttle so pause/resume can be tried in the UI
-
-    headers = {"Content-Length": str(end - start + 1), "Accept-Ranges": "bytes"}
-    if status == 206:
-        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
-    return StreamingResponse(gen(), status_code=status, headers=headers, media_type="application/octet-stream")

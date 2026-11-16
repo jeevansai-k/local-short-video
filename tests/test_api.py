@@ -27,7 +27,8 @@ def drain(client) -> list[str]:
 
 
 def test_health_and_info(client) -> None:
-    assert client.get("/api/health").json()["mode"] == "mock"
+    h = client.get("/api/health").json()
+    assert h["ok"] and "mode" not in h
     info = client.get("/api/system/info").json()
     assert info["bind"]["loopback"] and len(info["stages"]) == 12
     assert {p["id"] for p in info["presets"]} >= {"horror", "motivation", "history", "ai_facts"}
@@ -74,7 +75,7 @@ def test_projects_and_story_crud(client) -> None:
 def test_confirmation_required_for_real_models(client) -> None:
     slug = client.post("/api/projects", json={"name": "AI Facts", "preset": "ai_facts"}).json()["project"]["slug"]
     sid = client.post(f"/api/projects/{slug}/stories", json={"idea": "Why GPUs are fast"}).json()["summary"]["id"]
-    client.put("/api/settings", json={"mode": "real", "stage_models": {"llm": {"backend": "ollama", "model": "qwen3:4b"}}})
+    client.put("/api/settings", json={"stage_models": {"llm": {"backend": "ollama", "model": "qwen3:4b"}}})
     r = client.post(f"/api/projects/{slug}/stories/{sid}/generate-script", json={})
     assert r.status_code == 409
     err = r.json()["error"]
@@ -83,11 +84,10 @@ def test_confirmation_required_for_real_models(client) -> None:
     assert stages["script"]["backend"] == "ollama" and stages["script"]["blocking"]  # Ollama not running here
     r = client.post(f"/api/projects/{slug}/stories/{sid}/generate-script", json={"confirm_heavy": True})
     assert r.status_code == 200 and r.json()["job"]["status"] == "queued"
-    client.put("/api/settings", json={"mode": "mock"})
 
 
 @needs_ffmpeg
-def test_end_to_end_through_api(client) -> None:
+def test_end_to_end_through_api(client, fake_backends) -> None:
     slug = client.post("/api/projects", json={"name": "Horror Stories", "preset": "horror"}).json()["project"]["slug"]
     sid = client.post(f"/api/projects/{slug}/stories",
                       json={"idea": "A radio host gets calls from listeners who died years ago.", "target_duration_s": 20}
@@ -128,7 +128,7 @@ def test_end_to_end_through_api(client) -> None:
 
 
 def test_models_and_downloads_routes(client, tmp_path) -> None:
-    from reelforge.models.fakes import build_fake_library
+    from tests.support.fake_models import build_fake_library
 
     lib = tmp_path / "lib"
     build_fake_library(lib)
@@ -138,11 +138,13 @@ def test_models_and_downloads_routes(client, tmp_path) -> None:
     models = client.get("/api/models").json()["models"]
     kokoro = next(m for m in models if m["family"] == "kokoro")
     r = client.post(f"/api/models/{kokoro['id']}/use", json={})
-    assert r.json()["global"]["tts"]["backend"] == "kokoro_onnx"
+    body = r.json()
+    assert body["model_map"]["voice_model"] == kokoro["id"]
+    assert body["effective"]["tts"]["backend"] == "kokoro_onnx" and body["effective"]["tts"]["model_path"] == kokoro["path"]
     templates = client.get("/api/models/comfyui/templates").json()
     assert {t["id"] for t in templates["templates"]} >= {"flux_schnell_gguf_t2i", "wan22_ti2v_5b_gguf_i2v"}
     cat = client.get("/api/downloads/catalog").json()
-    assert cat["allow_downloads"] is False and any(e["id"] == "mock-test-download" for e in cat["entries"])
+    assert cat["allow_downloads"] is False and cat["entries"] and not any("mock" in e["id"] for e in cat["entries"])
     r = client.post("/api/downloads", json={"catalog_id": "clip-l", "dest_folder": str(lib), "approve": True})
     assert r.status_code == 400 and r.json()["error"]["code"] == "download_blocked"
     r = client.post("/api/downloads", json={"catalog_id": "clip-l", "dest_folder": str(lib)})

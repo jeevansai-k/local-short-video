@@ -24,7 +24,7 @@ def _voice_settings(ctx: RunContext, backend) -> tuple[str, float, str]:
     voice = b.voice.voice_id or ctx.sm.tts.default_voice
     known = {v.id for v in backend.voices()}
     if known and voice not in known:
-        if voice and backend.engine != "mock":
+        if voice:
             ctx.warn(f"Voice '{voice}' is not available in {backend.name}; using the default voice.")
         voice = backend.default_voice(lang)
     return voice, float(b.voice.speed), lang
@@ -64,9 +64,7 @@ def run_voiceover(ctx: RunContext) -> StageResult:
 
                         raise OutOfMemory(f"Voiceover ran out of memory: {exc}", advice=oom_advice("voiceover"))
                     raise
-                samples = res.samples
-                if backend.engine != "mock":
-                    samples = trim_silence(samples, res.sample_rate)
+                samples = trim_silence(res.samples, res.sample_rate)
                 write_wav(wav, samples, res.sample_rate)
                 words = None
                 if res.words:

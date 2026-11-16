@@ -17,7 +17,7 @@ from .. import __version__
 from ..config import Settings, get_settings
 from ..errors import ReelForgeError, error_payload
 from ..logging_setup import setup_logging
-from .routes import downloads, fs, jobs, models, projects, settings, stories, system
+from .routes import downloads, fs, jobs, models, projects, settings, stories, system, workflow
 from .security_mw import LocalSecurityMiddleware
 from .state import AppState
 
@@ -43,7 +43,7 @@ def create_app(env: Settings | None = None, *, start_worker: bool = True) -> Fas
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await state.startup()
-        log.info("ReelForge %s ready on %s (mode: %s)", __version__, env.base_url, state.settings().mode)
+        log.info("ReelForge %s ready on %s", __version__, env.base_url)
         try:
             yield
         finally:
@@ -82,8 +82,8 @@ def create_app(env: Settings | None = None, *, start_worker: bool = True) -> Fas
         log.exception("Unhandled error on %s %s", request.method, request.url.path)
         return JSONResponse(status_code=500, content={"error": error_payload(exc)})
 
-    for r in (system.router, settings.router, projects.router, stories.router, jobs.router, models.router,
-              downloads.router, fs.router):
+    for r in (system.router, settings.router, projects.router, stories.router, jobs.router, workflow.router,
+              models.router, downloads.router, fs.router):
         app.include_router(r, prefix="/api")
 
     dist = env.frontend_path

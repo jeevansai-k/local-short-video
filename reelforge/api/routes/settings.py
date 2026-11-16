@@ -21,8 +21,7 @@ def _env_info(state: AppState) -> dict[str, Any]:
     return {"host": env.host, "port": env.port, "projects_dir": str(env.projects_path),
             "data_dir": str(env.data_path), "models_dir": str(env.models_path), "offline": env.offline,
             "allow_remote_backends": env.allow_remote_backends, "dev": env.dev,
-            "hf_token_set": env.hf_token is not None, "autostart_worker": env.autostart_worker,
-            "mock_delay_scale": env.mock_delay_scale}
+            "hf_token_set": env.hf_token is not None, "autostart_worker": env.autostart_worker}
 
 
 @router.get("/settings")

@@ -10,8 +10,8 @@ python -m pytest
 ```
 
 The suite (`tests/`) covers path safety, project/story storage, schemas, LLM output parsing and repair, the
-mock writer, caption timing/chunking/SRT/VTT/ASS, Ken Burns expressions, FFmpeg command builders, a real
-FFmpeg render (skipped automatically when FFmpeg is missing), the full mock pipeline (fingerprints,
+script parsing, caption timing/chunking/SRT/VTT/ASS, Ken Burns expressions, FFmpeg command builders, a real
+FFmpeg render (skipped automatically when FFmpeg is missing), the full pipeline with fake model backends (fingerprints,
 regenerating one scene, gates, pause/cancel), the job queue, the runtime manager (exclusivity, unload order,
 preflight, OOM), GGUF/safetensors parsing and the read-only scanner, download policy and the resumable
 download manager against a local HTTP server, the Ollama/OpenAI-compatible/ComfyUI clients against fake
@@ -68,7 +68,10 @@ Tick these after installing on the target laptop. Items marked **(real)** need t
 ### Models
 - [ ] Add folders by typing a path and with the folder browser; suggestions are offered
 - [ ] Rescan shows progress; file modification times of model files are unchanged afterwards
-- [ ] Fake library (`scripts/make_fake_model_library.py`): types, sizes, VRAM estimates, fit badges, missing companions look right
+- [ ] Models page with your real model folders: types, sizes, VRAM estimates, fit badges and missing companions look right
+- [ ] Workflow models: each stage lists only fitting models, an incompatible one is disabled with a reason, Save → "What the next run will use" shows all five bindings, a preset round-trips
+- [ ] Download to a brand-new folder outside `models/` (e.g. `D:\AI\x`): folder created, file appears in Detected models and the stage selector without a manual rescan
+- [ ] With Ollama's model still loaded and < 1 GB free VRAM the final video reports `CPU Fallback [VRAM Occupied by …]`; with VRAM free it reports `GPU [NVENC]` (needs an NVIDIA GPU)
 - [ ] **(real)** ComfyUI running → template slot drop-downs list ComfyUI's files; missing nodes/files are reported
 - [ ] **(real)** Engines tab shows Ollama installed/loaded models with VRAM; *Unload all models* frees VRAM
 

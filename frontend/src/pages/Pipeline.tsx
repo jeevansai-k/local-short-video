@@ -142,6 +142,27 @@ function ModelCard({ events }: { events: JobEvent[] }) {
   );
 }
 
+/** Which encoder the assembly stage used / will use: GPU [NVENC] or CPU Fallback [VRAM Occupied by <model>]. */
+function EncoderCard({ events }: { events: JobEvent[] }) {
+  const last = [...events].reverse().find((e) => e.event === "encode.backend");
+  const d = last?.data as { label?: string; encoder?: string; reason?: string; fallback?: boolean; hardware?: boolean } | undefined;
+  return (
+    <Card title={<span className="flex items-center gap-2"><Cpu className="size-4" /> Video encoder</span>}>
+      {d ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={d.hardware ? "success" : d.fallback && String(d.label).includes("VRAM") ? "warning" : "neutral"}>{d.label}</Badge>
+            <span className="font-mono text-xs">{d.encoder}</span>
+          </div>
+          <p className="muted mt-1 text-xs">{d.reason}</p>
+        </>
+      ) : (
+        <p className="muted text-xs">Decided when the assembly stage starts: NVENC / VAAPI / VideoToolbox when the GPU has enough free VRAM, otherwise libx264 / libx265 on the CPU.</p>
+      )}
+    </Card>
+  );
+}
+
 function SceneGrid({ d, project, story }: { d: StoryDetail; project: string; story: string }) {
   if (!d.script) return null;
   const imgs = Object.fromEntries((d.files.images ?? []).map((f) => [f.name, f]));
@@ -358,6 +379,7 @@ export default function Pipeline() {
             <StageTimeline stages={d.state.stages} current={running ? current : job?.current_stage ?? null} info={stageInfo} />
           </Card>
           <ModelCard events={events} />
+          <EncoderCard events={events} />
           <ResourcesCard />
         </div>
       </div>

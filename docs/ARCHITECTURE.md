@@ -11,7 +11,8 @@ model-runtime/VRAM-safety design, model detection and the download policy.
   prefer quantized models and CPU offload, warn before heavy jobs.
 * Every stage saves its output so work can resume; a single scene can be regenerated.
 * Everything for one story type lives in one project folder.
-* Works in **mock mode** before any model is installed.
+* Runs real models only; a stage without a model stops with an actionable error. One model per stage is chosen in the model map (see [WORKFLOW_AND_ENCODING.md](WORKFLOW_AND_ENCODING.md)).
+* Video encoding is GPU-first (NVENC / VAAPI / VideoToolbox) with a VRAM-aware CPU fallback.
 
 ## 2. Processes
 
@@ -30,7 +31,7 @@ Browser (React SPA) ──REST /api/*──►  FastAPI server  (127.0.0.1:8000,
                                                                 │    perf_stats, settings
    Worker process  python -m reelforge.worker  (below-normal priority, holds data/locks/gpu.lock)
      claim job → PipelineRunner → stage functions → ModelRuntimeManager.exclusive(...)
-       → backends: mock | ollama | openai_compat | kokoro_onnx | piper | comfyui | faster_whisper | ffmpeg
+       → backends: ollama | openai_compat | kokoro_onnx | piper | comfyui | faster_whisper | ffmpeg
      writes projects/<p>/stories/<s>/{state.json, outputs, logs/} and job_events rows
 ```
 
@@ -61,9 +62,9 @@ reelforge/
   util/                  atomic JSON writes, file locks, retry, text, time helpers
   schemas/               Pydantic models: brief, script, state/timeline, project, settings
   projects/              project folders, presets, story storage
-  llm/                   prompt templates, JSON parsing/repair, mock writer, splitter
-  media/                 ffmpeg runner, probe, audio, captions, Ken Burns, assembly, placeholders, thumbnail
-  backends/              base interfaces, mock, Ollama, OpenAI-compatible, Kokoro-ONNX, Piper, faster-whisper,
+  llm/                   prompt templates, JSON parsing/repair, splitter
+  media/                 ffmpeg runner, probe, audio, captions, Ken Burns, encoders (GPU-first planner), assembly, thumbnail
+  backends/              base interfaces, Ollama, OpenAI-compatible, Kokoro-ONNX, Piper, faster-whisper,
                          comfyui/ (client, templates, workflows/*.json, managed process), registry
   runtime/               ModelRuntimeManager, resources, engine control, OOM, profiles, estimates
   pipeline/              stages, runner, context, gates, stage_*.py
@@ -124,7 +125,7 @@ updates take a per-story file lock.
 | `worker_status` | heartbeat, state, current job, loaded model |
 | `model_folders`, `models` | registered folders and cached scan results |
 | `downloads` | approved downloads with progress and status |
-| `perf_stats` | moving averages of measured stage times (separate for mock and real) for better ETAs |
+| `perf_stats` | moving averages of measured stage times for better ETAs |
 | `settings` | UI settings (`AppSettings`) |
 
 ## 5. Pipeline
@@ -223,8 +224,8 @@ are never unpickled — only name and size are reported, with a warning.
   quantizations) · *third-party* (other URLs). Community/third-party need the *Allow third-party sources*
   setting **and** a per-download acknowledgement.
 * The approval dialog shows URL, publisher, tier, license, gated status (HF token from `.env` if needed),
-  size, sha256 (when published) and the destination, which must be inside a registered model folder or the
-  app `models/` folder. Free disk space is checked first.
+  size, sha256 (when published) and the destination: **any folder you can write to** (created if missing, write
+  access and free space verified up front, then registered and indexed automatically when the download completes).
 * HTTPS only; redirects only to the original host's CDNs. Files download to `<name>.part` with resume
   metadata, resume with HTTP Range, are sha256-verified and then atomically renamed. Existing files are
   never overwritten. Pause, resume, cancel (deletes the partial file) and verify are supported.

@@ -94,12 +94,12 @@ def test_preflight_ok_offload_blocked(env) -> None:
         with m2.exclusive("keyframes", FakeBackend("comfyui", 4.0)):
             pass
     assert ei.value.advice
-    assert m2.preflight("voiceover", FakeBackend("mock", None))["fit"] == "ok"
+    assert m2.preflight("voiceover", FakeBackend("none", None))["fit"] == "ok"
 
 
-def test_mock_backends_never_touch_engines(env) -> None:
+def test_model_less_backends_never_touch_engines(env) -> None:
     m, _, eng = manager(env, free=5.0)
-    with m.exclusive("script", FakeBackend("mock", None)):
+    with m.exclusive("script", FakeBackend("none", None)):
         pass
     assert eng.released == []
 

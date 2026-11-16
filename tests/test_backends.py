@@ -189,7 +189,7 @@ def test_auto_template_maps_user_workflow() -> None:
 # ---------------------------------------------------------------- TTS/STT
 def test_kokoro_adapter_with_stub(tmp_path: Path, monkeypatch) -> None:
     from reelforge.backends.tts_kokoro_onnx import KokoroOnnxTTS
-    from reelforge.models.fakes import build_fake_library
+    from tests.support.fake_models import build_fake_library
 
     build_fake_library(tmp_path)
     seen = []

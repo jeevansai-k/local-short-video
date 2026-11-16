@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, Download, Image as ImageIcon, Mic, RefreshCw, Save, Upload, Video } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { DeleteStoryButton } from "../components/DeleteStory";
 import { api, fileUrl } from "../api/client";
 import { useRecent, useStory } from "../api/hooks";
 import type { MediaFile, Scene, StoryDetail } from "../api/types";
@@ -123,6 +124,7 @@ export default function Review() {
   const toast = useToast();
   const heavy = useHeavyAction();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   if (!project || !story) return <Picker />;
   if (detail.isLoading) return <Spinner />;
   if (detail.error) return <ErrorCallout error={detail.error} />;
@@ -163,6 +165,7 @@ export default function Review() {
           <StatusBadge status={d.summary.status} />
           <Link to={`/studio/${project}/${story}`} className="btn btn-sm">Script</Link>
           <Link to={`/pipeline/${project}/${story}`} className="btn btn-sm">Pipeline</Link>
+          <DeleteStoryButton project={project} story={story} title={d.script?.title || d.summary.title} onDeleted={() => navigate(`/projects/${project}`)} />
         </div>
       </div>
       {busy && (

@@ -12,8 +12,16 @@ from typing import Any
 
 import httpx
 
-from ..errors import BackendUnavailable, JobCancelled, ModelNotConfigured, OutOfMemory, ReelForgeError
+from ..errors import (
+    BackendUnavailable,
+    JobCancelled,
+    ModelLoadFailed,
+    ModelNotConfigured,
+    OutOfMemory,
+    ReelForgeError,
+)
 from .base import CancelFn, LLMBackend, ProgressFn, _never, _noop_progress
+from .failures import is_load_failure
 from .http import make_client, unreachable
 
 
@@ -75,7 +83,7 @@ class OpenAICompatLLM(LLMBackend):
         try:
             return self._stream(payload, expected_tokens, on_progress, cancel)
         except ReelForgeError as exc:
-            if exc.details.get("status") == 400 and "response_format" in payload:
+            if exc.details.get("status") == 400 and "response_format" in payload and not exc.details.get("load_failure"):
                 payload.pop("response_format")  # not every server supports it
                 return self._stream(payload, expected_tokens, on_progress, cancel)
             raise
@@ -91,6 +99,14 @@ class OpenAICompatLLM(LLMBackend):
                     body = r.read().decode("utf-8", "replace")
                     if "out of memory" in body.lower():
                         raise OutOfMemory(f"The LLM server ran out of memory: {body[:300]}")
+                    if is_load_failure(body):
+                        raise ModelLoadFailed(
+                            f"The server could not load the model '{self.model}' (it is probably too large for this "
+                            f"PC). Server said: {body[:300]}",
+                            advice=["Choose a smaller model below, then retry this step.",
+                                    "Eject the model in LM Studio if it is half-loaded."],
+                            details={"status": r.status_code, "load_failure": True, "model": self.model,
+                                     "provider": "lmstudio"})
                     raise ReelForgeError(f"LLM server error {r.status_code}: {body[:300]}", code="llm_error",
                                          status=502, details={"status": r.status_code})
                 for line in r.iter_lines():

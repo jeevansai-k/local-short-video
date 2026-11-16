@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import random
+import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends
@@ -112,13 +114,52 @@ def create_story(project: str, body: dict[str, Any] = Body(...), state: AppState
         first = exc.errors()[0]
         raise ValidationFailed(f"{'.'.join(str(x) for x in first['loc'])}: {first['msg']}",
                                details={"errors": exc.errors(include_url=False)})
-    sid = state.projects.stories(project).create(brief)
+    store = state.projects.stories(project)
+    sid = store.create(brief)
+    if brief.input_mode == "full_script":
+        # fast track: use the pasted script as written (no model); script + approval are recorded as skipped
+        from ...pipeline.fullscript import install_user_script
+
+        install_user_script(store, sid, brief, state.projects.read_prompt(project, "image_style.txt").strip())
     return story_detail(state, project, sid)
 
 
 @router.get("/projects/{project}/stories/{story}")
 def get_story(project: str, story: str, state: AppState = Depends(get_state)) -> dict[str, Any]:
     return story_detail(state, project, story)
+
+
+@router.delete("/projects/{project}/stories/{story}")
+async def delete_story(project: str, story: str, delete_exports: bool = True,
+                       state: AppState = Depends(get_state)) -> dict[str, Any]:
+    """Permanently delete a story in any state (failed, stalled, running, completed).
+
+    1. any job for the story is aborted - for a running job the worker is asked to stop and we wait until it has;
+    2. its jobs and events are removed from the database;
+    3. the story folder (and, by default, its exported copies in output/) is deleted from disk.
+    """
+    state.projects.stories(project).paths(story)                      # 404 when it does not exist
+    jobs = state.queue.list(project=project, story=story, limit=200)
+    for j in jobs:
+        if j["status"] in ("running", "cancelling"):
+            if j["status"] == "running":
+                state.queue.request(j["id"], "cancel")
+        elif j["status"] in ("queued", "paused", "awaiting_approval", "blocked", "interrupted", "failed"):
+            state.queue.request(j["id"], "cancel")
+    deadline = time.monotonic() + 20
+    while any(state.queue.require(j["id"])["status"] in ("running", "cancelling") for j in jobs):
+        if time.monotonic() > deadline:
+            raise Conflict("The running job is still stopping. Wait a few seconds and delete again.",
+                           code="job_still_running")
+        await asyncio.sleep(0.25)
+    result = await asyncio.to_thread(state.projects.delete_story, project, story, delete_exports=delete_exports)
+    ids = [j["id"] for j in jobs]
+    if ids:
+        marks = ",".join("?" * len(ids))
+        state.db.execute(f"DELETE FROM job_events WHERE job_id IN ({marks})", tuple(ids))
+        state.db.execute(f"DELETE FROM jobs WHERE id IN ({marks})", tuple(ids))
+    state.hub.publish({"type": "story_deleted", "project": project, "story": story})
+    return {"deleted": True, "project": project, "story": story, "jobs_removed": len(ids), **result}
 
 
 @router.post("/projects/{project}/stories/{story}/duplicate")

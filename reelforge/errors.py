@@ -150,6 +150,13 @@ class DownloadError(ReelForgeError):
     status = 400
 
 
+class ModelLoadFailed(ReelForgeError):
+    """The inference server accepted the request but could not load the model (too big, crashed, out of memory)."""
+
+    code = "llm_load_failed"
+    status = 502
+
+
 class DiskFull(DownloadError):
     code = "disk_full"
     status = 507

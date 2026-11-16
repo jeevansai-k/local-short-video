@@ -19,6 +19,7 @@ and per story `logs/pipeline.log` + `logs/ffmpeg_assembly.log`.
 | ComfyUI "has no node type UnetLoaderGGUF" | Install **ComfyUI-GGUF** with ComfyUI-Manager and restart ComfyUI. |
 | "Model file … is not available in ComfyUI" | Put it in the folder named in the message (e.g. `ComfyUI/models/unet`) and restart/refresh ComfyUI; check the slot name in Stage assignment. |
 | Wan clip looks broken / errors | Use `wan2.2_vae.safetensors` (not the Wan 2.1 VAE); width/height multiples of 32; frames 17/33/49. |
+| LLM server error 400: "Failed to load model … SIGSEGV" | The model is too big for your PC and LM Studio crashed loading it. The Pipeline page offers a smaller model with **Use this model & retry**; or pick one in **Models → Workflow models** (use **Test Model** first). Saved models the server no longer has are fixed automatically at start-up. |
 | Kokoro: "voices file not set" | Point *Kokoro voices file* to `voices-v1.0.bin` (Models → Stage parameters → 2 · Voiceover). |
 | Kokoro/Piper/faster-whisper "not installed" | `install_optional.bat` (or `pip install -r requirements-optional.txt` inside `.venv`). |
 | Voice name not available | The brief's voice belongs to another TTS; pick one from the Voice list. |

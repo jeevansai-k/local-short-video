@@ -1,7 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import { useSystemInfo, useVoices } from "../api/hooks";
 import type { Brief } from "../api/types";
+import { STRUCTURE_LABEL, detectFullScript } from "../lib/fullScript";
+import { Notice } from "./feedback";
 import { Field, Select, Tabs, Toggle, cx } from "./ui";
 
 const STYLE_CHIPS = [
@@ -25,6 +28,17 @@ export function BriefForm({ value, onChange, project, showIdea = true }: { value
   });
   const b = value;
   const set = (k: keyof Brief, v: any) => onChange({ [k]: v } as Partial<Brief>);
+  const mode = (b.input_mode ?? "idea") as "idea" | "topic" | "full_script";
+  const signal = useMemo(() => detectFullScript(b.idea ?? ""), [b.idea]);
+  const [dismissed, setDismissed] = useState(false);
+  const [auto, setAuto] = useState(false);
+  useEffect(() => {
+    // explicit [Scene] markers / timestamps are unambiguous: switch to the fast track by itself (with an Undo)
+    if (showIdea && mode !== "full_script" && signal.strong && !dismissed) {
+      onChange({ input_mode: "full_script" } as Partial<Brief>);
+      setAuto(true);
+    }
+  }, [signal.strong, mode, dismissed, showIdea]); // eslint-disable-line react-hooks/exhaustive-deps
   const nested = (k: "voice" | "captions" | "music", patch: Record<string, any>) => onChange({ [k]: { ...(b[k] as any), ...patch } } as Partial<Brief>);
   const presets = info.data?.presets ?? [];
   const langs = info.data?.languages ?? { en: "English" };
@@ -46,15 +60,36 @@ export function BriefForm({ value, onChange, project, showIdea = true }: { value
             items={[
               { id: "idea", label: "Story idea" },
               { id: "topic", label: "Topic / facts" },
-              { id: "full_script", label: "Full script" },
+              { id: "full_script", label: "I already have a full script" },
             ]}
           />
+          {auto && mode === "full_script" && (
+            <Notice tone="info" title="Full script detected">
+              {signal.reason} — your text will be used as written. <button className="underline" onClick={() => { setDismissed(true); setAuto(false); set("input_mode", "idea"); }}>Undo: treat it as an idea</button>
+            </Notice>
+          )}
+          {!auto && mode !== "full_script" && signal.likely && !dismissed && (
+            <Notice tone="info" title="This looks like a finished script">
+              {signal.reason}. Use it exactly as written? The AI script writer and the script-approval step are skipped.
+              <span className="mt-2 flex gap-2">
+                <button className="btn btn-sm btn-primary" onClick={() => set("input_mode", "full_script")}>Use as my script</button>
+                <button className="btn btn-sm" onClick={() => setDismissed(true)}>No, it is an idea</button>
+              </span>
+            </Notice>
+          )}
+          {mode === "full_script" && (
+            <div className="muted rounded-lg border border-zinc-200 px-3 py-2 text-xs dark:border-zinc-800">
+              <b>Fast track.</b> Your words are never rewritten and no AI model is called for the script. It is {STRUCTURE_LABEL[signal.structure]}.
+              <i> Script &amp; Scene Plan</i> and <i>Script Approval</i> are marked <b>Skipped (User Script Provided)</b>, and production starts at the <b>Voiceover</b>.
+              Recognised layouts: <span className="kbd">[Scene 2]</span>, <span className="kbd">0:05 text</span>, blank-line paragraphs, or plain prose.
+            </div>
+          )}
           <textarea
             className="input min-h-[120px] font-normal"
-            rows={b.input_mode === "full_script" ? 10 : 5}
+            rows={b.input_mode === "full_script" ? 12 : 5}
             placeholder={
               b.input_mode === "full_script"
-                ? "Paste your finished narration. It will be split into scenes without changing your words."
+                ? "Paste your finished script, e.g.\n[Scene 1]\nThe museum was silent…\n\n[Scene 2]\nThen a statue moved…"
                 : b.input_mode === "topic"
                   ? "e.g. How lighthouses warned ships before electricity"
                   : "e.g. A night guard notices the museum statues have moved every morning…"
@@ -64,7 +99,7 @@ export function BriefForm({ value, onChange, project, showIdea = true }: { value
             aria-label="Story idea"
           />
           <Field label="Working title (optional)">
-            <input className="input" value={b.title ?? ""} onChange={(e) => set("title", e.target.value)} placeholder="Leave empty to let the writer choose" />
+            <input className="input" value={b.title ?? ""} onChange={(e) => set("title", e.target.value)} placeholder={mode === "full_script" ? "Leave empty to use a “Title:” line or the first sentence" : "Leave empty to let the writer choose"} />
           </Field>
         </div>
       )}

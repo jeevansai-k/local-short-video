@@ -84,11 +84,15 @@ def test_incompatible_assignments_are_rejected(client) -> None:
 
 
 def test_lm_studio_model_is_selected_explicitly_and_gguf_file_is_refused(client, monkeypatch) -> None:
-    from reelforge.api.routes import workflow as wf_routes
-    from reelforge.models.workflow import openai_record
+    from tests.support.fake_servers import FakeLLMServers
 
-    live = [openai_record("qwen-27b"), openai_record("unsloth/qwen3.5-4b")]
-    monkeypatch.setattr(wf_routes, "_live_openai", lambda state: (True, live))
+    fake = FakeLLMServers()
+    monkeypatch.setattr("reelforge.models.llm_discovery.hardware", lambda reserve: {
+        "gpu": "RTX 3050", "vram_total_gb": 6.0, "vram_free_gb": 5.0, "budget_gb": 5.2, "ram_gb": 16.0,
+        "gpu_available": True})
+    fake.add_lm("qwen-27b")
+    fake.add_lm("unsloth/qwen3.5-4b", loaded=True)
+    client.put("/api/settings", json={"openai_compat_url": fake.lmstudio_url})
     stage = next(s for s in client.get("/api/models/workflow").json()["stages"] if s["key"] == "script_model")
     server = {o["name"]: o for o in stage["options"] if o["format"] == "openai_compat"}
     assert set(server) == {"qwen-27b", "unsloth/qwen3.5-4b"} and server["unsloth/qwen3.5-4b"]["compatible"]
@@ -100,6 +104,7 @@ def test_lm_studio_model_is_selected_explicitly_and_gguf_file_is_refused(client,
     assert r.status_code == 200, r.text
     sm = resolve_stage_models(client.rf.settings(), None, client.rf.db).sm
     assert sm.llm.backend == "openai_compat" and sm.llm.model == "unsloth/qwen3.5-4b"   # never ""
+    fake.stop()
 
 
 def test_save_load_and_resolve_all_five_stages(client) -> None:

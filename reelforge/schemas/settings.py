@@ -125,6 +125,8 @@ class AppSettings(BaseModel):
     audio_bitrate_kbps: int = Field(192, ge=96, le=320)
     loudness_lufs: float = Field(-14.0, ge=-23.0, le=-9.0, description="EBU R128 integrated loudness target.")
     true_peak_db: float = Field(-1.5, ge=-3.0, le=-0.5)
+    service_paths: dict[str, str] = Field(default_factory=dict, description="Executable per service (lmstudio -> lms, "
+                                                                           "ollama) when it is not on PATH.")
     active_project: str | None = None
     recycle_worker: bool | None = None
     stage_models: StageModels = Field(default_factory=StageModels)

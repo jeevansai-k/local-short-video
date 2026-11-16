@@ -5,15 +5,16 @@ from __future__ import annotations
 from ..errors import ReelForgeError
 from ..llm.parsing import SCRIPT_JSON_SCHEMA, narration_word_stats, parse_script
 from ..llm.prompts import INPUT_INSTRUCTIONS, render
-from ..llm.splitter import WORDS_PER_SECOND, scene_count_for, split_into_scenes, target_words
+from ..llm.splitter import WORDS_PER_SECOND, scene_count_for, target_words
 from ..schemas.common import LANGUAGES
-from ..schemas.script import Script, scene_id
+from ..schemas.script import Script
 from ..schemas.state import StoryState
 from ..util.ids import fingerprint
 from ..util.text import truncate
 from ..util.timefmt import now_iso
 from .common import StageResult
 from .context import RunContext
+from .fullscript import SKIP_MESSAGE, install_user_script
 
 
 def run_brief(ctx: RunContext) -> StageResult:
@@ -41,35 +42,27 @@ def _prompt_vars(ctx: RunContext) -> dict[str, object]:
     }
 
 
-def _fallback_script(ctx: RunContext, n: int) -> Script:
-    """Deterministic script for full_script input when the LLM output is unusable."""
-    b = ctx.brief
-    style = b.visual_style or ctx.prompt_file("image_style.txt").strip()
-    narr = split_into_scenes(b.idea, n)
-    scenes = []
-    moves = ["zoom_in", "pan_right", "zoom_out", "pan_left"]
-    for i, text in enumerate(narr, start=1):
-        scenes.append({"id": scene_id(i), "narration": text,
-                       "image_prompt": f"{truncate(text, 200)}, {style}".strip(", "),
-                       "motion_prompt": "slow cinematic camera movement", "camera_move": moves[(i - 1) % 4]})
-    title = b.title or truncate(narr[0] if narr else "Story", 60)
-    return Script.model_validate({"title": title, "hook": narr[0] if narr else "", "language": b.language,
-                                  "scenes": scenes, "publish": {"title": title, "description": truncate(b.idea, 200)}})
-
-
 def run_script(ctx: RunContext) -> StageResult:
     existing = ctx.store.read_script(ctx.story_id)
     if existing is not None and not ctx.plan.get("regenerate_script"):
         ctx.progress(1.0, "Using the existing script")
+        if existing.generated_by.get("backend") == "user":
+            return StageResult(status="skipped", message=f"{SKIP_MESSAGE}: {len(existing.scenes)} scenes",
+                               backend="user", model="user-provided")
         return StageResult(status="skipped", message=f"Using existing script ({len(existing.scenes)} scenes)")
     b = ctx.brief
+    if b.input_mode == "full_script":  # fast track: the user's script, split locally, no model involved
+        script = install_user_script(ctx.store, ctx.story_id, b, ctx.prompt_file("image_style.txt").strip())
+        ctx.progress(1.0, SKIP_MESSAGE)
+        return StageResult(status="skipped", message=f"{SKIP_MESSAGE}: {len(script.scenes)} scenes",
+                           backend="user", model="user-provided")
     backend = ctx.factory.llm()
     vars_ = _prompt_vars(ctx)
     n = int(vars_["scene_count"])
     system = render(ctx.prompt_file("script_system.md"), vars_)
     user = render(ctx.prompt_file("script_user.md"), vars_)
     repair_tpl = ctx.prompt_file("repair.md")
-    original = b.idea if b.input_mode == "full_script" else None
+    original = None
     expected_tokens = n * 110 + 200
     script: Script | None = None
     attempts = 0
@@ -91,12 +84,8 @@ def run_script(ctx: RunContext) -> StageResult:
             messages_user = (user + "\n\nYour previous answer was:\n" + truncate(raw, 3000) + "\n\n"
                              + render(repair_tpl, {"errors": "\n".join(f"- {e}" for e in errors)}))
     if script is None:
-        if b.input_mode == "full_script":
-            ctx.warn("Falling back to a deterministic scene split of your script.")
-            script = _fallback_script(ctx, n)
-        else:
-            raise ReelForgeError("The language model did not return a usable script after 3 attempts.",
-                                 code="llm_bad_output", details={"errors": errors})
+        raise ReelForgeError("The language model did not return a usable script after 3 attempts.",
+                             code="llm_bad_output", details={"errors": errors})
     stats = narration_word_stats(script, b.target_duration_s)
     if stats["target_words"] and abs(stats["words"] - stats["target_words"]) / stats["target_words"] > 0.35:
         ctx.warn(f"The script has {int(stats['words'])} words; about {int(stats['target_words'])} fit "

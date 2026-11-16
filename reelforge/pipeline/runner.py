@@ -112,7 +112,8 @@ class PipelineRunner:
         for sid in order:
             if STAGE_MAP[sid].kind == "gate":
                 w[sid] = 0.2
-            elif sid == "script" and script is not None and not ctx.plan.get("regenerate_script"):
+            elif sid == "script" and (ctx.brief.input_mode == "full_script"
+                                      or (script is not None and not ctx.plan.get("regenerate_script"))):
                 w[sid] = 0.2
             else:
                 w[sid] = max(0.2, ctx.estimator.stage_seconds(
@@ -204,8 +205,35 @@ class PipelineRunner:
         ctx.events.emit(f"stage.{status}", message, level="error" if status == "failed" else "info", stage=sid,
                         data={"error": error} if error else None)
 
+    MODEL_STAGES = {"script": "llm", "voiceover": "tts", "keyframes": "image", "motion": "video", "captions": "align"}
+
+    def _refresh_models(self, ctx: RunContext, sid: str) -> None:
+        """Re-read the saved model configuration right before a model stage runs, so a change made while the job
+        waited (approval, pause, retry) is used - never the snapshot taken when the job was claimed."""
+        cfg_name = self.MODEL_STAGES.get(sid)
+        if cfg_name is None:
+            return
+        try:
+            job = self.queue.get(ctx.events.job_id) or {}
+            app = self.settings_loader()
+            resolved = resolve_stage_models(app, self.projects.get_config(ctx.project), self.db,
+                                            (job.get("plan") or {}).get("model_map"))
+        except ReelForgeError as exc:
+            ctx.log(f"Could not re-read the saved models ({exc.message}); using the ones from the start of this run.",
+                    "warning")
+            return
+        before = getattr(ctx.sm, cfg_name).model_dump()
+        ctx.app, ctx.sm, ctx.bindings = app, resolved.sm, resolved.bindings
+        ctx.factory.app = app
+        ctx.factory.sm = resolved.sm
+        ctx.runtime.app = app
+        after = getattr(resolved.sm, cfg_name).model_dump()
+        if before != after:
+            ctx.log(f"Saved {cfg_name} settings changed since this run started; using the new ones.", "info")
+
     def _run_stage(self, ctx: RunContext, sid: str) -> None:
         sdef = STAGE_MAP[sid]
+        self._refresh_models(ctx, sid)
         ctx.current_stage = sid
         ctx.stage_started = time.monotonic()
         self.queue.update(ctx.events.job_id, current_stage=sid, stage_progress=0.0)  # type: ignore[arg-type]

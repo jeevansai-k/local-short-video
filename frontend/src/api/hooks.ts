@@ -3,6 +3,7 @@ import { api } from "./client";
 import type {
   AppSettings, CatalogEntry, DetectedModel, DoctorCheck, DownloadRow, EncodersReport, EnvInfo, Hardware, Job, JobEvent,
   ModelFolder, ProjectConfig, ProjectSummary, ScanStatus, StageModels, StoryDetail, StorySummary, SystemInfo, Template,
+  FixAllResult, LlmDiscovery, ResourcesDetail, SanitizerEntry, ServiceStatus,
   Workflow,
 } from "./types";
 
@@ -95,3 +96,20 @@ export const useWorkflow = () => useQuery({ queryKey: ["workflow"], queryFn: () 
 
 export const useEncoders = () =>
   useQuery({ queryKey: ["encoders"], queryFn: () => api<EncodersReport>("/system/encoders"), staleTime: 15_000 });
+
+export const useLlmModels = () => useQuery({ queryKey: ["llm-models"], queryFn: () => api<LlmDiscovery>("/llm/models"), staleTime: 5_000 });
+
+export const useSanitizerReport = () =>
+  useQuery({ queryKey: ["sanitizer-report"], queryFn: () => api<{ report: SanitizerEntry[] }>("/llm/sanitizer-report") });
+
+export const useServices = (poll = false) =>
+  useQuery({
+    queryKey: ["services"],
+    queryFn: () => api<{ services: ServiceStatus[]; healthy: boolean }>("/system/services"),
+    refetchInterval: poll ? 1500 : false,
+  });
+
+export const useResourcesDetail = () =>
+  useQuery({ queryKey: ["resources-detail"], queryFn: () => api<ResourcesDetail>("/system/resources/detail"), refetchInterval: 8000, placeholderData: (p) => p });
+
+export type { FixAllResult };

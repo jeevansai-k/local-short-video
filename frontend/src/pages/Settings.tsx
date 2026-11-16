@@ -5,6 +5,7 @@ import { useEvents } from "../api/events";
 import { useDoctor, useEncoders, useSaveSettings, useSettings, useSystemInfo } from "../api/hooks";
 import type { AppSettings } from "../api/types";
 import { Notice, useToast } from "../components/feedback";
+import { FixAllButton, ServicesPanel, useFixAll } from "../components/ServicesPanel";
 import { Badge, Card, Field, Select, Spinner, Toggle } from "../components/ui";
 
 export default function SettingsPage() {
@@ -12,6 +13,7 @@ export default function SettingsPage() {
   const info = useSystemInfo();
   const doctor = useDoctor();
   const encoders = useEncoders();
+  const fix = useFixAll();
   const save = useSaveSettings();
   const toast = useToast();
   const worker = useEvents((x) => x.worker);
@@ -181,6 +183,14 @@ export default function SettingsPage() {
           <dt className="muted">Remote engines allowed</dt><dd>{env.allow_remote_backends ? "yes" : "no (local only)"}</dd>
           <dt className="muted">HF token</dt><dd>{env.hf_token_set ? "set" : "not set"}</dd>
         </dl>
+      </Card>
+
+      <Card
+        title="Local services (self-healing)"
+        subtitle="Start LM Studio, Ollama, ComfyUI and the background worker from here. Each start is verified with the service's own health check for up to 20 s; if it fails you see the exact output."
+        actions={<FixAllButton fix={fix} />}
+      >
+        <ServicesPanel fix={fix} />
       </Card>
 
       <Card title="System check" actions={<button className="btn btn-sm" onClick={() => doctor.refetch()}>{doctor.isFetching ? <Spinner /> : "Re-check"}</button>}>

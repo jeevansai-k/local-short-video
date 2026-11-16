@@ -5,14 +5,17 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, fileUrl } from "../api/client";
 import { useDoctor, useJobs, usePresets, useProject, useProjects, useRecent, useSettings } from "../api/hooks";
 import type { StorySummary } from "../api/types";
+import { DeleteStoryButton } from "../components/DeleteStory";
+import { ResourcesHub } from "../components/ResourcesHub";
+import { FixAllButton, useFixAll } from "../components/ServicesPanel";
 import { useToast } from "../components/feedback";
-import { Badge, Card, EmptyState, ProgressBar, Spinner, Stat, StatusBadge, cx } from "../components/ui";
+import { Badge, Card, ProgressBar, Spinner, Stat, StatusBadge, cx } from "../components/ui";
 import { duration, pct, timeAgo } from "../lib/format";
 
 export function StoryCard({ s }: { s: StorySummary }) {
   const go = s.has_final ? "review" : s.status === "running" ? "pipeline" : "studio";
   return (
-    <Link to={`/${go}/${s.project}/${s.id}`} className="card group flex gap-3 p-3 transition hover:border-violet-400/60">
+    <Link to={`/${go}/${s.project}/${s.id}`} className="card group relative flex gap-3 p-3 transition hover:border-violet-400/60">
       <div className="relative aspect-[9/16] w-16 shrink-0 overflow-hidden rounded-lg bg-zinc-200 dark:bg-zinc-800">
         {s.poster ? (
           <img src={fileUrl(s.project, s.id, s.poster, Math.round(s.updated_at))} alt="" className="size-full object-cover" loading="lazy" />
@@ -25,7 +28,10 @@ export function StoryCard({ s }: { s: StorySummary }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
           <div className="truncate text-sm font-semibold group-hover:text-violet-600 dark:group-hover:text-violet-300">{s.title || s.id}</div>
-          <StatusBadge status={s.status} />
+          <div className="flex shrink-0 items-center gap-1">
+            <StatusBadge status={s.status} />
+            <DeleteStoryButton project={s.project} story={s.id} title={s.title || s.id} iconOnly />
+          </div>
         </div>
         <div className="muted mt-0.5 line-clamp-2 text-xs">{s.idea}</div>
         <div className="muted mt-1 flex flex-wrap gap-x-3 text-[11px]">
@@ -87,6 +93,7 @@ export default function Dashboard() {
   const recent = useRecent();
   const jobs = useJobs("active");
   const doctor = useDoctor();
+  const fix = useFixAll();
   if (projects.isLoading) return <Spinner />;
   const hasProjects = (projects.data?.projects.length ?? 0) > 0;
   return (
@@ -152,15 +159,7 @@ export default function Dashboard() {
 
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="space-y-6 xl:col-span-2">
-          <Card title="Recent stories" actions={<Link className="btn btn-sm" to="/studio?new=1"><Plus className="size-3.5" /> New</Link>}>
-            {recent.data && recent.data.stories.length === 0 ? (
-              <EmptyState icon={<Sparkles className="size-8" />} title="No stories yet" action={<Link to="/studio?new=1" className="btn btn-primary">Write a story idea</Link>}>
-                Start with an idea, a topic or a finished script.
-              </EmptyState>
-            ) : (
-              <div className="grid gap-3 md:grid-cols-2">{recent.data?.stories.map((s) => <StoryCard key={`${s.project}/${s.id}`} s={s} />)}</div>
-            )}
-          </Card>
+          <ResourcesHub />
           <Card title={<span className="flex items-center gap-2"><Clapperboard className="size-4" /> Finished reels</span>}>
             {recent.data && recent.data.reels.length === 0 ? (
               <p className="muted text-sm">Finished videos appear here.</p>
@@ -181,7 +180,12 @@ export default function Dashboard() {
         </div>
         <Card
           title={<span className="flex items-center gap-2"><Stethoscope className="size-4" /> System check</span>}
-          actions={<button className="btn btn-sm" onClick={() => doctor.refetch()}>{doctor.isFetching ? <Spinner /> : "Re-check"}</button>}
+          actions={
+            <>
+              <button className="btn btn-sm" onClick={() => doctor.refetch()}>{doctor.isFetching ? <Spinner /> : "Re-check"}</button>
+              <FixAllButton fix={fix} />
+            </>
+          }
         >
           {doctor.data ? (
             <ul className="space-y-2">

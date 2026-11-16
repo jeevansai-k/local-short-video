@@ -182,6 +182,7 @@ export interface AppSettings {
   video_codec: "h264" | "hevc"; encode_backend: "auto" | "nvenc" | "vaapi" | "videotoolbox" | "cpu";
   encode_min_free_vram_mb: number; x264_preset: string; crf: number; ffmpeg_threads: number;
   audio_bitrate_kbps: number; loudness_lufs: number; true_peak_db: number;
+  service_paths: Record<string, string>;
   active_project: string | null; recycle_worker: boolean | null; stage_models: StageModels; model_map: ModelMap;
 }
 export interface EnvInfo {
@@ -192,6 +193,7 @@ export interface EnvInfo {
 export type ModelMapKey = "script_model" | "voice_model" | "keyframes_model" | "motion_model" | "caption_model";
 export type ModelMap = Record<ModelMapKey, string | null>;
 export interface WorkflowOption {
+  provider: string; loaded: boolean | null; risk: "safe" | "tight" | "high" | "unknown" | string; risk_label: string | null; live_server: boolean;
   id: string; name: string; family: string; format: string; quant: string; params: number | string | null;
   size_gb: number | null; vram_gb: number | null; fit: string; fit_label: string | null; path: string; live: boolean;
   compatible: boolean; errors: string[]; warnings: string[];
@@ -268,3 +270,38 @@ export interface Preflight {
 }
 
 export interface DoctorCheck { id: string; label: string; status: "ok" | "warn" | "error" | "info"; detail: string; advice: string[] }
+
+export interface LlmModel {
+  id: string; model: string; provider: "lmstudio" | "ollama"; provider_label: string; loaded: boolean | null; quant: string;
+  params_b: number | null; vram_gb: number | null; risk: "safe" | "tight" | "high" | "unknown"; label: string; selectable: boolean;
+}
+export interface LlmDiscovery {
+  hardware: { gpu: string; vram_total_gb: number; vram_free_gb: number; budget_gb: number; ram_gb: number; gpu_available: boolean };
+  providers: Record<string, { url: string; reachable: boolean; error: string | null }>;
+  models: LlmModel[]; suggested: string | null; at: number;
+}
+export interface LlmTestResult { ok: boolean; status: number; latency_ms: number; error: string | null; load_failure: boolean; model: string }
+export interface SanitizerEntry { at: number; scope: string; field: string; from: string; to: string; reason: string }
+
+export interface ServiceStatus {
+  id: string; label: string; status: "ok" | "offline" | "missing" | "warn" | "info"; detail: string; can_start: boolean;
+  needs_path: boolean; binary: string | null; used: boolean; log_tail: string[]; advice: string[]; url?: string;
+}
+export interface ServiceStartResult {
+  service: string; started: boolean; healthy: boolean; detail: string; pid: number | null; exit_code: number | null;
+  needs_path: boolean; seconds: number; log_tail: string[]; status?: ServiceStatus;
+}
+export interface FixAllResult {
+  results: ServiceStartResult[]; skipped: { service: string; reason: string }[]; services: ServiceStatus[]; all_healthy: boolean;
+}
+
+export interface ResourcesDetail {
+  gpu: GpuInfo; ram: { total_gb: number; available_gb: number; used_pct: number }; cpu: { pct: number; cores: number };
+  disk: Record<string, { path: string; free_gb: number; total_gb: number }>;
+  worker: { running: boolean; state: string | null; pid: number | null; current_job: string | null; loaded_model: Record<string, any> | null };
+  storage: { models_bytes: number; models_count: number; stories_bytes: number; stories_count: number; exports_bytes: number; temp_bytes: number };
+  loaded_models: { provider: string; model: string; vram_gb: number | null }[];
+  servers: Record<string, { url: string; reachable: boolean; error: string | null }>;
+  assignments: { project: string | null; error?: string; stages: { key: string; label: string; stage: string; name: string; backend: string; from_workflow: boolean }[] };
+  services: ServiceStatus[];
+}

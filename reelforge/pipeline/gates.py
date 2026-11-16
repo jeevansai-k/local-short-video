@@ -8,6 +8,7 @@ from ..schemas.state import Approval, StoryState
 from ..util.timefmt import now_iso
 from .common import StageResult, script_fingerprint
 from .context import RunContext
+from .fullscript import SKIP_MESSAGE
 
 GATE_FOR_STAGE = {"script_review": "script", "final_review": "final"}
 STAGE_FOR_GATE = {v: k for k, v in GATE_FOR_STAGE.items()}
@@ -56,6 +57,9 @@ def restamp_if_approved(store: StoryStore, story_id: str, gate: str = "script") 
 def run_gate(ctx: RunContext, stage_id: str) -> StageResult:
     gate = GATE_FOR_STAGE[stage_id]
     if is_approved(ctx.store, ctx.story_id, gate):
+        appr = ctx.store.read_state(ctx.story_id).approvals.get(gate)
+        if gate == "script" and appr and appr.by == "user_script":
+            return StageResult(status="skipped", message=SKIP_MESSAGE)
         return StageResult(status="approved", message="Approved")
     if ctx.brief.auto_approve:
         approve(ctx.store, ctx.story_id, gate, by="auto")

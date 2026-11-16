@@ -44,7 +44,7 @@ class StageState(BaseModel):
 class Approval(BaseModel):
     approved: bool = False
     at: str | None = None
-    by: Literal["user", "auto"] = "user"
+    by: Literal["user", "auto", "user_script"] = "user"
     fingerprint: str | None = None
 
 

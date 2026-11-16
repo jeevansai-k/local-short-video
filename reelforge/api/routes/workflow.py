@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-import httpx
 from fastapi import APIRouter, Body, Depends
 from pydantic import BaseModel
 
 from ...errors import ReelForgeError, ValidationFailed
+from ...models.llm_discovery import discover
 from ...models.workflow import (
     NONE,
     STAGES,
@@ -24,7 +24,6 @@ from ...models.workflow import (
     save_preset,
 )
 from ...schemas.settings import STAGE_MAP_KEYS, StageModelMap, StageModels, deep_merge
-from ...security import check_engine_url
 from ...settings_store import save_app_settings
 from ..state import AppState, get_state
 
@@ -40,44 +39,30 @@ def _project_cfg(state: AppState, project: str | None):
     return None
 
 
-def _live_ollama(state: AppState) -> tuple[bool, list[dict[str, Any]]]:
-    """Models the local Ollama daemon reports (so tags pulled with `ollama pull` are selectable)."""
-    app = state.settings()
-    try:
-        base = check_engine_url(app.ollama_url, allow_remote=state.env.allow_remote_backends, what="Ollama")
-        with httpx.Client(timeout=2.0, trust_env=False) as c:
-            r = c.get(base + "/api/tags")
-            if r.status_code >= 400:
-                return False, []
-            out = []
-            for m in r.json().get("models", []):
-                d = m.get("details") or {}
-                out.append(ollama_record(m.get("name") or m.get("model") or "?", int(m.get("size") or 0),
-                                         d.get("parameter_size") or "", d.get("quantization_level") or ""))
-            return True, out
-    except Exception:
-        return False, []
+def _live_records(state: AppState) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Text models the local servers (LM Studio, Ollama) list right now, as registry-style records."""
+    disc = discover(state.settings(), state.env)
+    out = []
+    for m in disc["models"]:
+        rec = (openai_record if m["provider"] == "lmstudio" else ollama_record)(m["model"])
+        status = {"safe": "ok", "tight": "offload", "high": "too_large"}.get(m["risk"], "unknown")
+        rec.update(vram_gb=m["vram_gb"], loaded=m["loaded"], risk=m["risk"], risk_label=m["label"],
+                   provider_label=m["provider_label"], params_b=m["params_b"], quant=m["quant"],
+                   weights_gb=None, compat={"status": status, "label": m["label"], "notes": []})
+        out.append(rec)
+    return disc, out
 
 
-def _live_openai(state: AppState) -> tuple[bool, list[dict[str, Any]]]:
-    """Models the OpenAI-compatible server (LM Studio / llama.cpp) lists, so you pick the exact one."""
-    app = state.settings()
-    try:
-        base = check_engine_url(app.openai_compat_url, allow_remote=state.env.allow_remote_backends,
-                                what="OpenAI-compatible server")
-        with httpx.Client(timeout=3.0, trust_env=False) as c:
-            r = c.get(base + "/models")
-            if r.status_code >= 400:
-                return False, []
-            return True, [openai_record(m["id"]) for m in r.json().get("data", []) if m.get("id")]
-    except Exception:
-        return False, []
+_RISK_FROM_FIT = {"ok": "safe", "offload": "tight", "too_large": "high"}
 
 
 def _option(key: str, rec: dict[str, Any]) -> dict[str, Any]:
     c = check_assignment(key, rec)
     comp = rec.get("compat") or {}
-    return {"id": rec["id"], "name": rec.get("name"), "family": rec.get("family"), "format": rec.get("format"),
+    live = bool(rec.get("live"))
+    return {"provider": rec.get("provider_label") or ("ComfyUI" if rec.get("comfy") else "Local files"),
+            "loaded": rec.get("loaded"), "risk": rec.get("risk") or _RISK_FROM_FIT.get(comp.get("status", ""), "unknown"),
+            "risk_label": rec.get("risk_label") or comp.get("label"), "live_server": live,"id": rec["id"], "name": rec.get("name"), "family": rec.get("family"), "format": rec.get("format"),
             "quant": rec.get("quant"), "params": rec.get("params") or rec.get("params_label"),
             "size_gb": rec.get("weights_gb"), "vram_gb": rec.get("vram_gb"), "fit": comp.get("status", "unknown"),
             "fit_label": comp.get("label"), "path": rec.get("path"), "live": bool(rec.get("live")),
@@ -88,12 +73,13 @@ def build_workflow(state: AppState, project: str | None) -> dict[str, Any]:
     app = state.settings()
     cfg = _project_cfg(state, project)
     records = state.scanner.list()
-    reachable, live = _live_ollama(state)
+    disc, live = _live_records(state)
+    reachable = disc["providers"]["ollama"]["reachable"]
+    openai_ok = disc["providers"]["lmstudio"]["reachable"]
     known = {r["id"] for r in records}
     have_tags = {r["name"] for r in records if r.get("format") == "ollama"}
-    records = records + [r for r in live if r["id"] not in known and r["name"] not in have_tags]
-    openai_ok, openai_live = _live_openai(state)
-    records += openai_live
+    records = [r for r in records if r.get("format") != "ollama" or r["name"] not in {x["name"] for x in live}] \
+        + [r for r in live if r["id"] not in known and r["name"] not in have_tags]
     effective = merged_map(app, cfg)
     stages = []
     for key, spec in STAGES.items():
@@ -118,7 +104,8 @@ def build_workflow(state: AppState, project: str | None) -> dict[str, Any]:
         resolved = {"ok": False, "error": exc.message, "advice": exc.advice}
     return {"project": cfg.slug if cfg else None, "global_map": app.model_map.model_dump(),
             "project_map": cfg.model_map if cfg else {}, "effective_map": effective, "stages": stages,
-            "resolved": resolved, "ollama_reachable": reachable, "openai_reachable": openai_ok, "presets": list_presets(state.db)}
+            "resolved": resolved, "ollama_reachable": reachable, "openai_reachable": openai_ok,
+            "hardware": disc["hardware"], "providers": disc["providers"], "presets": list_presets(state.db)}
 
 
 @router.get("/models/workflow")
@@ -138,9 +125,7 @@ def _validate_map(state: AppState, mapping: dict[str, str | None]) -> dict[str, 
     bad = [k for k in mapping if k not in STAGE_MAP_KEYS]
     if bad:
         raise ValidationFailed(f"Unknown stage key(s): {', '.join(bad)}. Use {', '.join(STAGE_MAP_KEYS)}.")
-    _, live = _live_ollama(state)
-    live = live + _live_openai(state)[1]
-    lookup = make_lookup(state.scanner, live)
+    lookup = make_lookup(state.scanner, _live_records(state)[1])
     report: dict[str, dict[str, Any]] = {}
     for key, mid in mapping.items():
         if not mid:

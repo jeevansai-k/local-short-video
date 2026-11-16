@@ -4,12 +4,14 @@ import {
   Thermometer,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, fileUrl } from "../api/client";
 import { useEvents, useJobEvents } from "../api/events";
 import { fetchJobEvents, useJobs, useStory, useSystemInfo } from "../api/hooks";
 import type { Job, JobEvent, StageState, StoryDetail } from "../api/types";
+import { DeleteStoryButton } from "../components/DeleteStory";
 import { ErrorCallout, Notice, useToast } from "../components/feedback";
+import { ModelLoadRecovery } from "../components/ModelLoadRecovery";
 import { useHeavyAction } from "../components/HeavyConfirm";
 import { LogViewer } from "../components/LogViewer";
 import { Badge, Card, EmptyState, ProgressBar, Spinner, StatusBadge, cx } from "../components/ui";
@@ -231,6 +233,7 @@ export default function Pipeline() {
   const toast = useToast();
   const heavy = useHeavyAction();
   const qc = useQueryClient();
+  const nav = useNavigate();
   const job: Job | null = detail.data?.job ?? null;
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [live, setLive] = useState<{ stage?: string; sp?: number; op?: number; eta?: number | null; el?: number; msg?: string }>({});
@@ -320,6 +323,7 @@ export default function Pipeline() {
             <button className="btn btn-sm" onClick={runAll}><Play className="size-3.5" /> Run pipeline</button>
           )}
           <Link to={`/studio/${project}/${story}`} className="btn btn-sm">Script</Link>
+          <DeleteStoryButton project={project} story={story} title={d.script?.title || d.summary.title} onDeleted={() => nav(`/projects/${project}`)} />
           {d.summary.has_final && <Link to={`/review/${project}/${story}`} className="btn btn-sm"><Clapperboard className="size-3.5" /> Review</Link>}
         </div>
       </div>
@@ -364,6 +368,9 @@ export default function Pipeline() {
         </Notice>
       )}
       {job?.status === "blocked" && job.error && <ErrorCallout title="Paused to protect your computer" error={job.error} onRetry={() => act("resume")} />}
+      {job && job.status === "failed" && job.error && ["llm_load_failed", "out_of_memory"].includes(job.error.code) && job.current_stage === "script" && (
+        <ModelLoadRecovery job={job} onDone={() => qc.invalidateQueries()} />
+      )}
       {job && ["failed", "interrupted"].includes(job.status) && job.error && <ErrorCallout title={`Failed at: ${stageTitle}`} error={job.error} onRetry={() => act("retry")} />}
       {job?.status === "interrupted" && !job.error && <Notice tone="warning" title="Interrupted">{job.message} <button className="underline" onClick={() => act("resume")}>Resume</button></Notice>}
 

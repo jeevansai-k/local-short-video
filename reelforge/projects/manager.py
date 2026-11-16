@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from ..errors import Conflict, NotFound, ValidationFailed
+from ..errors import Conflict, NotFound, ReelForgeError, ValidationFailed
 from ..llm.prompts import PROMPT_FILES
 from ..schemas.project import ProjectConfig
 from ..security import safe_join, sanitize_filename, slugify, validate_slug
@@ -270,6 +270,42 @@ class ProjectManager:
         stories.sort(key=lambda s: s.get("updated_at") or 0, reverse=True)
         reels.sort(key=lambda s: s.get("updated_at") or 0, reverse=True)
         return {"stories": stories[:limit], "reels": reels[:limit]}
+
+    def delete_story(self, slug: str, story_id: str, *, delete_exports: bool = True) -> dict[str, Any]:
+        """Permanently remove one story: its folder (brief, script, audio, keyframes, clips, temp renders, final video,
+        logs) and, optionally, the exported copies in the project's ``output/`` folder.
+
+        Only paths strictly inside ``projects/<slug>/stories/<story_id>`` (and files in ``output/`` whose name carries
+        this story id) are touched; symlinks are never followed.
+        """
+        stories = self.stories(slug)
+        paths = stories.paths(story_id)                       # validates the id and that the story exists
+        root = paths.root
+        stories_dir = stories.dir.resolve()
+        if root.is_symlink() or root.resolve().parent != stories_dir:
+            raise ValidationFailed("Refusing to delete a story folder outside this project's stories folder.")
+        freed = 0
+        for f in root.rglob("*"):
+            try:
+                if f.is_file() and not f.is_symlink():
+                    freed += f.stat().st_size
+            except OSError:
+                pass
+        removed_exports: list[str] = []
+        if delete_exports:
+            out_dir = paths.project_dir / "output"
+            if out_dir.is_dir():
+                for f in out_dir.iterdir():
+                    if f.is_file() and not f.is_symlink() and f"_{story_id}_" in f.name and f.name[:1].isdigit():
+                        freed += f.stat().st_size
+                        f.unlink()
+                        removed_exports.append(f.name)
+        try:
+            shutil.rmtree(root)
+        except OSError as exc:
+            raise ReelForgeError(f"Could not delete {root.name}: {exc.strerror or exc}. Close any program that has "
+                                 "its files open and try again.", code="delete_failed", status=500) from exc
+        return {"freed_bytes": freed, "removed_exports": removed_exports}
 
     def delete_story_temp(self, slug: str, story_id: str) -> int:
         """Remove a story's temp/ folder (cached segments). Returns bytes freed."""

@@ -8,6 +8,7 @@ import { ApiError, api } from "../api/client";
 import { useProject, useProjects, useStory, useSystemInfo, useTemplatesForBrief } from "../api/hooks";
 import type { Brief, CameraMove, Scene, Script, StoryDetail } from "../api/types";
 import { BriefForm } from "../components/BriefForm";
+import { DeleteStoryButton } from "../components/DeleteStory";
 import { ErrorCallout, Notice, useToast } from "../components/feedback";
 import { useHeavyAction } from "../components/HeavyConfirm";
 import { Badge, Card, EmptyState, Field, ProgressBar, Select, Spinner, StatusBadge, Toggle, cx } from "../components/ui";
@@ -105,7 +106,8 @@ function ScriptEditor({ detail, project, story }: { detail: StoryDetail; project
     setDirty(true);
   };
   const totalWords = useMemo(() => draft.scenes.reduce((a, s) => a + wordCount(s.narration), 0), [draft.scenes]);
-  const approved = !!detail.state.approvals.script?.approved && detail.state.stages.script_review?.status === "approved";
+  const userScript = detail.state.approvals.script?.by === "user_script";
+  const approved = !!detail.state.approvals.script?.approved && ["approved", "skipped"].includes(detail.state.stages.script_review?.status ?? "");
   const save = async () => {
     setSaving(true);
     try {
@@ -137,7 +139,8 @@ function ScriptEditor({ detail, project, story }: { detail: StoryDetail; project
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        {approved ? <Badge tone="success"><CircleCheck className="size-3" /> Approved</Badge> : <Badge tone="accent">Waiting for your approval</Badge>}
+        {userScript ? <Badge tone="success"><CircleCheck className="size-3" /> Your script · AI writing & approval skipped</Badge>
+          : approved ? <Badge tone="success"><CircleCheck className="size-3" /> Approved</Badge> : <Badge tone="accent">Waiting for your approval</Badge>}
         {dirty && <Badge tone="warning">Unsaved changes</Badge>}
         <span className={cx("muted text-xs", Math.abs(est - target) / target > 0.25 && "text-amber-600 dark:text-amber-400")}>
           {draft.scenes.length} scenes · {totalWords} words · ≈{duration(est)} spoken (target {target}s)
@@ -258,6 +261,15 @@ function NewStory() {
       const d = await api<StoryDetail>(`/projects/${slug}/stories`, { body: draft });
       await qc.invalidateQueries();
       const sid = d.summary.id;
+      if (generate && draft.input_mode === "full_script") {
+        // fast track: the script is already split, script + approval are skipped -> straight to the voiceover
+        // navigate only once the job really is queued (the confirmation dialog may still be waiting for the user)
+        await heavy.run(
+          (confirm) => api(`/projects/${slug}/stories/${sid}/run`, { body: { from_stage: "voiceover", confirm_heavy: confirm } }),
+          () => nav(`/pipeline/${slug}/${sid}`),
+        );
+        return;
+      }
       if (generate) {
         await heavy.run((confirm) => api(`/projects/${slug}/stories/${sid}/generate-script`, { body: { confirm_heavy: confirm } }));
       }
@@ -303,7 +315,8 @@ function NewStory() {
           <Save className="size-4" /> Save brief only
         </button>
         <button className="btn btn-primary" disabled={busy || (draft.idea ?? "").trim().length < 3} onClick={() => create(true)}>
-          {busy ? <Spinner /> : <Wand2 className="size-4" />} Create & write script
+          {busy ? <Spinner /> : draft.input_mode === "full_script" ? <Clapperboard className="size-4" /> : <Wand2 className="size-4" />}{" "}
+          {draft.input_mode === "full_script" ? "Create & produce video" : "Create & write script"}
         </button>
       </div>
     </div>
@@ -317,6 +330,7 @@ export default function StoryStudio() {
   const toast = useToast();
   const heavy = useHeavyAction();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [brief, setBrief] = useState<Partial<Brief> | null>(null);
   const [briefOpen, setBriefOpen] = useState(false);
   useEffect(() => {
@@ -357,6 +371,7 @@ export default function StoryStudio() {
           <StatusBadge status={d.summary.status} />
           <Link to={`/pipeline/${project}/${story}`} className="btn btn-sm">Pipeline</Link>
           {d.summary.has_final && <Link to={`/review/${project}/${story}`} className="btn btn-sm">Review</Link>}
+          <DeleteStoryButton project={project} story={story} title={d.script?.title || d.summary.title} onDeleted={() => navigate(`/projects/${project}`)} />
         </div>
       </div>
       <JobBanner detail={d} project={project} story={story} />

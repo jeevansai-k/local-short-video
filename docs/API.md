@@ -128,6 +128,14 @@ Event types in `job_event`: `job.status`, `job.started`, `job.completed`, `job.f
 | GET | `/downloads` | list with progress |
 | POST | `/downloads/{id}/pause` · `/resume` · `/cancel` (`{delete_partial}`) · `/verify` | control |
 | DELETE | `/downloads/{id}` | remove the record |
+| GET | `/llm/models` | live LM Studio + Ollama models: provider, loaded, quantisation, size estimate, `safe`/`tight`/`high` memory risk |
+| POST | `/llm/test` | `{model_id}` 1-token ping; `{ok, status, latency_ms, error, load_failure}` |
+| POST | `/llm/use-for-all` | `{model_id, retry_job_id?}` one text model everywhere; optionally retry a failed job from its stage |
+| POST | `/llm/sanitize` · GET/DELETE `/llm/sanitizer-report` | migrate saved models the server no longer offers; what was changed |
+| DELETE | `/projects/{p}/stories/{s}?delete_exports=true` | abort its job, delete job rows + story folder (+ exports) |
+| GET | `/system/services` · POST `/system/services/{id}/start` · POST `/system/services/fix-all` · PUT `/system/services/{id}/path` | self-healing service launcher |
+| GET | `/system/resources/detail` | dashboard hub: GPU/RAM/CPU, disks, storage breakdown, loaded models, per-stage assignments, services |
+| POST | `/system/cache/clear` | delete story temp folders + data/cache (skips running stories) |
 | POST | `/downloads/check-destination` | `{path, size_bytes?}` → exists / will_create / writable / free space / registered / problems (any folder is allowed) |
 
 ## File system (folder picker)

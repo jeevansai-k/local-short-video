@@ -1,11 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Bookmark, Save, Trash2, Undo2 } from "lucide-react";
+import { ArrowRight, Bookmark, CircleCheck, FlaskConical, RefreshCw, Save, Trash2, Undo2, Wand2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import { useSettings, useWorkflow } from "../api/hooks";
-import type { ModelMapKey, Workflow, WorkflowOption, WorkflowStage } from "../api/types";
+import { useSanitizerReport, useSettings, useWorkflow } from "../api/hooks";
+import type { LlmTestResult, ModelMapKey, Workflow, WorkflowOption, WorkflowStage } from "../api/types";
 import { ErrorCallout, Notice, useToast } from "../components/feedback";
+import { ModelPicker, type PickerOption } from "../components/ModelPicker";
 import { Badge, Card, Spinner, Tabs } from "../components/ui";
+import type { Tone } from "../lib/format";
 
 const NONE = "none";
 const NONE_LABEL: Partial<Record<ModelMapKey, string>> = {
@@ -20,22 +22,94 @@ const STAGE_HELP: Record<ModelMapKey, string> = {
   caption_model: "Forced alignment of the script words to the narration audio with faster-whisper (CTranslate2): beam size, VAD and compute type are set in Stage parameters. None = use the timing the voice engine reports.",
 };
 
-const fitTone = (f: string) => (f === "ok" ? "success" : f === "offload" ? "warning" : f === "too_large" ? "danger" : "neutral");
+const riskTone = (r: string): Tone => (r === "safe" ? "success" : r === "tight" ? "warning" : r === "high" ? "danger" : "neutral");
 
-function optionLabel(o: WorkflowOption): string {
-  const bits = [o.name, [o.format, o.quant].filter(Boolean).join(" ")];
-  if (o.size_gb) bits.push(`${o.size_gb} GB on disk`);
-  if (o.vram_gb != null) bits.push(`~${o.vram_gb.toFixed(1)} GB VRAM`);
-  if (o.fit_label) bits.push(o.fit_label);
-  return bits.filter(Boolean).join(" · ");
+function toPickerOption(o: WorkflowOption): PickerOption {
+  const badges: PickerOption["badges"] = [];
+  if (o.live_server || o.provider === "LM Studio" || o.provider === "Ollama") {
+    badges.push(o.loaded ? { text: "Loaded", tone: "success", title: "Currently loaded in memory" } : { text: "Ready", tone: "neutral", title: "Installed and ready; loads on first use" });
+  } else {
+    badges.push({ text: "Ready", tone: "neutral", title: "File found on this computer" });
+  }
+  if (o.risk_label) badges.push({ text: o.risk_label, tone: riskTone(o.risk) });
+  const fmt = o.live_server ? `served by ${o.provider}` : o.format;
+  const sub = [[fmt, o.quant].filter(Boolean).join(" · "), o.size_gb ? `${o.size_gb} GB on disk` : "", o.live_server ? "" : o.family].filter(Boolean).join(" · ");
+  return { id: o.id, name: o.name, group: o.provider, sub, badges, disabled: !o.compatible, reason: o.errors[0], search: `${o.family} ${o.format} ${o.quant}` };
 }
 
-function StageRow({ stage, value, onChange }: { stage: WorkflowStage; value: string; onChange: (v: string) => void }) {
+function ScriptTools({ stage, value, onApplied }: { stage: WorkflowStage; value: string; onApplied: () => void }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [test, setTest] = useState<LlmTestResult | "running" | null>(null);
+  const [busy, setBusy] = useState<"refresh" | "all" | null>(null);
+  const [saved, setSaved] = useState(false);
+  const live = value.startsWith("openai:") || value.startsWith("ollama:");
+  const refresh = async () => {
+    setBusy("refresh");
+    try {
+      await api("/models/scan", { body: {} }).catch(() => undefined); // registered local folders
+      await Promise.all([qc.invalidateQueries({ queryKey: ["workflow"] }), qc.invalidateQueries({ queryKey: ["llm-models"] }), qc.invalidateQueries({ queryKey: ["models"] })]);
+      toast.success("Models refreshed", "LM Studio, Ollama and your model folders were checked just now.");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const runTest = async () => {
+    setTest("running");
+    try {
+      setTest(await api<LlmTestResult>("/llm/test", { body: { model_id: value } }));
+    } catch (e) {
+      setTest(null);
+      toast.error(e);
+    }
+  };
+  const useAll = async () => {
+    setBusy("all");
+    try {
+      const r = await api<{ name: string; places_updated: number }>("/llm/use-for-all", { body: { model_id: value } });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 4000);
+      toast.success("Saved & Active", `${r.name} is now the text model for every project (${stage.label}).`);
+      onApplied();
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn btn-sm" onClick={refresh} disabled={busy === "refresh"}>
+          {busy === "refresh" ? <Spinner /> : <RefreshCw className="size-3.5" />} Refresh Models
+        </button>
+        <button type="button" className="btn btn-sm" onClick={runTest} disabled={!live || test === "running"} title={live ? "Sends a 1-token request; 200 OK proves the model can load" : "Pick a model from LM Studio or Ollama to test it"}>
+          {test === "running" ? <Spinner /> : <FlaskConical className="size-3.5" />} Test Model
+        </button>
+        <button type="button" className={saved ? "btn btn-sm btn-primary" : "btn btn-sm"} onClick={useAll} disabled={!live || busy === "all"} title="Make this the one text model for every project and clear older overrides">
+          {busy === "all" ? <Spinner /> : saved ? <CircleCheck className="size-3.5" /> : <Wand2 className="size-3.5" />} {saved ? "Saved & Active" : "Use for All Text Stages"}
+        </button>
+      </div>
+      {test && test !== "running" && (
+        <div role="status" aria-live="polite" className={test.ok ? "text-xs text-emerald-700 dark:text-emerald-300" : "text-xs text-rose-600 dark:text-rose-400"}>
+          {test.ok ? (
+            <>✓ <b>200 OK</b> — {test.model} answered in {test.latency_ms} ms. It loads and runs on this PC.</>
+          ) : (
+            <>✗ <b>{test.status || "No answer"}</b> — {test.error}
+              {test.load_failure && <> This model cannot be loaded on this PC; choose a smaller one.</>}</>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StageRow({ stage, value, onChange, onApplied }: { stage: WorkflowStage; value: string; onChange: (v: string) => void; onApplied: () => void }) {
   const selected = stage.options.find((o) => o.id === value);
   const missing = !!value && value !== NONE && !selected;
-  const compatible = stage.options.filter((o) => o.compatible);
-  const incompatible = stage.options.filter((o) => !o.compatible);
   const id = `wf-${stage.key}`;
+  const options = stage.options.map(toPickerOption);
+  const extras = stage.optional ? [{ id: NONE, label: NONE_LABEL[stage.key] ?? "None" }] : [];
   return (
     <div className="grid gap-2 border-b border-zinc-200 py-4 last:border-0 dark:border-zinc-800 lg:grid-cols-[230px_1fr]">
       <div>
@@ -43,38 +117,46 @@ function StageRow({ stage, value, onChange }: { stage: WorkflowStage; value: str
         <p className="muted text-xs">{STAGE_HELP[stage.key]}</p>
       </div>
       <div className="space-y-1.5">
-        <select id={id} className="input" value={value} onChange={(e) => onChange(e.target.value)}>
-          <option value="">— not assigned: use the Stage parameters tab —</option>
-          {stage.optional && <option value={NONE}>{NONE_LABEL[stage.key]}</option>}
-          {compatible.length > 0 && (
-            <optgroup label={`Compatible (${compatible.length})`}>
-              {compatible.map((o) => <option key={o.id} value={o.id}>{optionLabel(o)}</option>)}
-            </optgroup>
-          )}
-          {incompatible.length > 0 && (
-            <optgroup label="Detected but not usable for this stage">
-              {incompatible.map((o) => <option key={o.id} value={o.id} disabled>{o.name} — {o.errors[0]}</option>)}
-            </optgroup>
-          )}
-        </select>
+        <div id={id}>
+          <ModelPicker value={value} onChange={onChange} options={options} extras={extras} ariaLabel={stage.label} unsetLabel="— not assigned: use the Stage parameters tab —" />
+        </div>
         {stage.options.length === 0 && (
           <p className="text-xs text-amber-700 dark:text-amber-300">
-            No {stage.label.toLowerCase()} models found. Add a model folder or download one in Downloads, then it appears here automatically.
+            No {stage.label.toLowerCase()} models found. Start LM Studio / Ollama, add a model folder or download one in Downloads, then press Refresh.
           </p>
         )}
-        {selected && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <Badge tone={fitTone(selected.fit)}>{selected.fit_label ?? selected.fit}</Badge>
-            {selected.family && <Badge>{selected.family}</Badge>}
-            <span className="muted">{selected.live ? "reported by the local Ollama daemon" : selected.path}</span>
-          </div>
-        )}
+        {selected && <div className="muted text-xs">{selected.live_server ? `Reported by your local ${selected.provider} server` : selected.path}</div>}
         {selected?.warnings.slice(0, 3).map((w, i) => <div key={i} className="text-xs text-amber-700 dark:text-amber-300">{w}</div>)}
-        {missing && <div className="text-xs text-rose-600 dark:text-rose-400">This model is no longer in the registry. Rescan your folders or choose another.</div>}
+        {selected && selected.risk === "high" && (
+          <div className="text-xs text-rose-600 dark:text-rose-400">High out-of-memory risk on this PC: loading it may crash the server. Test it first or pick a smaller model.</div>
+        )}
+        {missing && <div className="text-xs text-rose-600 dark:text-rose-400">This model is no longer available. Refresh the list or choose another.</div>}
         {stage.problem && !missing && <div className="text-xs text-rose-600 dark:text-rose-400">{stage.problem}</div>}
         {stage.source === "project" && <div className="muted text-xs">Set by this project's override.</div>}
+        {stage.key === "script_model" && <ScriptTools stage={stage} value={value} onApplied={onApplied} />}
       </div>
     </div>
+  );
+}
+
+function SanitizerNotice() {
+  const rep = useSanitizerReport();
+  const qc = useQueryClient();
+  const recent = (rep.data?.report ?? []).filter((r) => Date.now() / 1000 - r.at < 14 * 86400);
+  if (recent.length === 0) return null;
+  return (
+    <Notice tone="warning" title="Stale model settings were fixed automatically">
+      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs">
+        {recent.slice(0, 5).map((r, i) => (
+          <li key={i}>
+            <b>{r.scope}</b> · {r.field}: <span className="font-mono">{r.from}</span> → <span className="font-mono">{r.to}</span> — {r.reason}
+          </li>
+        ))}
+      </ul>
+      <button className="btn btn-sm mt-2" onClick={async () => { await api("/llm/sanitizer-report", { method: "DELETE" }); qc.invalidateQueries({ queryKey: ["sanitizer-report"] }); }}>
+        <X className="size-3.5" /> Dismiss
+      </button>
+    </Notice>
   );
 }
 
@@ -213,6 +295,7 @@ export default function WorkflowTab() {
 
   return (
     <div className="space-y-5">
+      <SanitizerNotice />
       <Notice title="One model per stage, loaded one at a time">
         Stages run in order — script → voice → keyframes → AI motion → captions → FFmpeg assembly. Before each heavy stage ReelForge unloads the previous engine
         (Ollama <span className="kbd">keep_alive 0</span>, ComfyUI <span className="kbd">/free</span>, in-process models are released), checks free VRAM against the
@@ -235,7 +318,7 @@ export default function WorkflowTab() {
         }
       >
         {data.stages.map((s) => (
-          <StageRow key={s.key} stage={s} value={draft[s.key] ?? ""} onChange={(v) => setDraft({ ...draft, [s.key]: v })} />
+          <StageRow key={s.key} stage={s} value={draft[s.key] ?? ""} onChange={(v) => setDraft({ ...draft, [s.key]: v })} onApplied={() => qc.invalidateQueries({ queryKey: ["workflow"] })} />
         ))}
         {saveErr ? <div className="mt-3"><ErrorCallout error={saveErr} /></div> : null}
       </Card>

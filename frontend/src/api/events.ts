@@ -64,7 +64,18 @@ export function startEventStream(qc: QueryClient) {
     source.addEventListener("download", () => {
       set({ downloadsTick: state.downloadsTick + 1 });
     });
-    source.addEventListener("settings", () => qc.invalidateQueries({ queryKey: ["settings"] }));
+    source.addEventListener("settings", () => {
+      qc.invalidateQueries({ queryKey: ["settings"] });
+      qc.invalidateQueries({ queryKey: ["workflow"] });
+      qc.invalidateQueries({ queryKey: ["stages"] });
+    });
+    source.addEventListener("story_deleted", () => {
+      qc.invalidateQueries({ queryKey: ["recent"] });
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: ["project"] });
+      qc.invalidateQueries({ queryKey: ["jobs"] });
+      qc.invalidateQueries({ queryKey: ["resources-detail"] });
+    });
     source.addEventListener("job_event", (ev) => {
       const e = JSON.parse((ev as MessageEvent).data) as JobEvent;
       jobListeners.forEach((fn) => fn(e));

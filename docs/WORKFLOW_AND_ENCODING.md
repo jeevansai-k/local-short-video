@@ -93,3 +93,66 @@ and companion links are refreshed, so the model is usable in Workflow models imm
 | Stage parameters → Alignment | device / compute type / beam size / VAD | cpu·cuda / int8·int8_float16·float16·float32 / 1–10 / on·off | faster-whisper decoding |
 | Settings → Encoding | codec / backend / min free VRAM / CRF / preset / threads / AAC kbit/s / LUFS | see §2 | see §2 |
 | Story brief | length, speaking rate, caption words, music gain, ducking | 15–90 s, 0.70–1.30×, 1–8, −40…−6 dB, on/off | see the hints in the form |
+
+## 5. Stale text-model protection
+
+A text-model name can be remembered in four places: global settings, the global model map, per-project overrides and the plan of a
+queued job. ReelForge never sends a name the local server does not offer:
+
+* **Startup sanitizer** (and `POST /api/llm/sanitize`): if LM Studio / Ollama is reachable and does not list a saved model, the
+  reference is replaced by the best lightweight model that *is* installed (already loaded first, then the largest one rated
+  safe for your VRAM) or cleared when the server has none. Every change is recorded and shown on **Models → Workflow models**.
+  A server that cannot be reached is left alone (unknown is not dead).
+* **Read at execution time:** every model stage (script, voice, keyframes, motion, captions) re-reads the saved configuration
+  right before it runs, so a change made while a job waited is used - never the snapshot taken when the job was claimed.
+* **Live discovery** (`GET /api/llm/models`): LM Studio via its native `/api/v0/models` (load state, quantisation; falls back to
+  `/v1/models`) and Ollama via `/api/tags` + `/api/ps`. Each model gets an estimated size (`parameters × bytes-per-weight + 0.8 GB`)
+  and a label such as `4B • ~3.2 GB VRAM — Safe for RTX 3050` or `27B • ~17.0 GB VRAM — High OOM Risk`.
+* **Test Model** (`POST /api/llm/test`) sends a 1-token request; `200 OK` proves the server can really load the model.
+* **Use for All Text Stages** (`POST /api/llm/use-for-all`) makes one model the text model everywhere and removes the older overrides.
+* **Load failures** (LM Studio `400 invalid_request_error` / `SIGSEGV` / "Failed to load model", Ollama out-of-memory) fail the
+  stage as `llm_load_failed` without a pointless second attempt. The Pipeline page then shows a banner: pick a smaller model and
+  **Use this model & retry** continues from the failed stage with earlier progress kept.
+
+## 6. Full-script fast track
+
+Choose **I already have a full script** (or paste a script with `[Scene]` markers / timestamps - the form switches by itself and
+offers *Undo*). Your words are never rewritten and no model is called for the script:
+
+1. the text is split locally: `[Scene 2]` markers, then line-start timestamps (they also set each scene's duration hint), then
+   blank-line paragraphs (tiny ones merged, long ones split at sentence ends, at most 24 scenes), else balanced sentence groups;
+2. `script.json` is written when the story is created and the approval is stamped (`by: user_script`);
+3. **Script & Scene Plan** and **Script Approval** are recorded as `Skipped (User Script Provided)`;
+4. the run starts at the **Voiceover** (`POST …/run {from_stage: "voiceover"}`); a run from the start also skips both stages.
+
+## 7. Deleting stories
+
+`DELETE /api/projects/{project}/stories/{story}?delete_exports=true` works in any state. A running job is told to stop and the
+call waits until the worker has stopped; then the job rows and events are removed and the story folder (script, audio, keyframes,
+clips, temp renders, final video, logs) is deleted, plus its exported copies in `output/` when `delete_exports` is on. Only paths
+inside that story's own folder (and `output/` files carrying its id) are touched; symlinks are never followed.
+
+## 8. Self-healing services
+
+**Settings → Local services** (and the Dashboard's *Fix & Re-Check All*) can start what is offline:
+
+| Service | Started with | Health check |
+|---|---|---|
+| LM Studio | `lms server start` | `GET /api/v0/models` or `/v1/models` |
+| Ollama | `ollama serve` | `GET /api/version` |
+| ComfyUI | Settings → Managed ComfyUI command, else an install found in `~/AI/ComfyUI` | `GET /system_stats` |
+| Background worker | supervisor restart | worker heartbeat |
+| FFmpeg, TTS, Whisper | not startable (checked only; the message says how to install) | binary / Python package |
+
+Start commands are argument lists (never a shell), the child is detached (`start_new_session` / `DETACHED_PROCESS`) so it survives
+ReelForge, and output goes to `data/logs/service_<id>.log`. Health is polled with backoff for about 20 s; a process that exits early
+is reported at once with its exit code and last output. If `lms` / `ollama` cannot be found, give the file or its folder
+(`PUT /api/system/services/{id}/path`). *Fix & Re-Check All* only starts services your current settings use.
+
+## 9. Dashboard resources hub
+
+`GET /api/system/resources/detail` feeds the hub (GPU / RAM / CPU also stream live every 2 s): VRAM used / total / free,
+utilisation, temperature, RAM and CPU, worker state, free space on the models and output drives, bytes used by AI models,
+generated stories, exports and temp cache, what is loaded in LM Studio / Ollama right now, and the active model per stage.
+**Clear Temp Cache** (`POST /api/system/cache/clear`) removes story `temp/` folders and `data/cache`, skipping stories with a running job;
+audio, images, clips, final videos and exports are never touched.

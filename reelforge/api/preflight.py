@@ -99,7 +99,9 @@ def build_preflight(state: AppState, project: str, story: str, from_stage: str |
         backend = None
         try:
             if sid == "script":
-                if script is not None and not regenerate_script:
+                if brief.input_mode == "full_script":
+                    entry.update(note="Your script is used as written (no model is called).", est_seconds=0.2)
+                elif script is not None and not regenerate_script:
                     entry.update(note="Existing script is reused.", est_seconds=0.2)
                 else:
                     backend = factory.llm()

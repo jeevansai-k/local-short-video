@@ -56,6 +56,18 @@ class AppState:
             log.warning("Could not index the downloaded model: %s", exc)
             self.hub.publish({"type": "download_index_failed", "id": row.get("id"), "error": str(exc)})
 
+    async def _sanitize_models(self) -> None:
+        """Startup config sanitizer: never keep a text-model name the local server does not offer."""
+        from ..models.sanitizer import sanitize
+
+        try:
+            changes = await asyncio.wait_for(asyncio.to_thread(sanitize, self.db, self.env, self.projects), 15)
+            if changes:
+                log.warning("Config sanitizer migrated %d stale model reference(s); see Models → Workflow models.",
+                            len(changes))
+        except Exception as exc:  # a slow / absent server must never block start-up
+            log.info("Config sanitizer skipped: %s", exc)
+
     def resource_paths(self) -> dict[str, Path]:
         return {"projects": self.env.projects_path, "models": self.env.models_path}
 
@@ -69,6 +81,7 @@ class AppState:
                 log.info("%d job(s) from a previous run were marked interrupted (resumable).", n)
         self.queue.prune_events(7)
         self.downloads.recover()
+        await self._sanitize_models()
         try:
             self.scanner.add_folder(str(self.env.models_path), "ReelForge models folder", builtin=True)
         except Exception as exc:  # pragma: no cover

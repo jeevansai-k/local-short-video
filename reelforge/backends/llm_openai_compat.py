@@ -48,8 +48,18 @@ class OpenAICompatLLM(LLMBackend):
         models = self.list_models()
         if not self.model:
             if not models:
-                raise ModelNotConfigured("The server reports no loaded model. Load one in LM Studio / llama-server.")
+                raise ModelNotConfigured("The server reports no model. Load one in LM Studio / llama-server.")
+            if len(models) > 1:  # never guess: the first one may be a huge model that cannot load
+                raise ModelNotConfigured(
+                    f"The server lists {len(models)} models and no model is selected, so ReelForge will not guess.",
+                    code="model_not_configured",
+                    advice=["Open Models → Workflow models and choose the LM Studio model for the Script writer.",
+                            "Server models: " + ", ".join(models[:8])])
             self.model = models[0]
+        elif models and self.model not in models:
+            raise ModelNotConfigured(
+                f"The server has no model named '{self.model}'.", code="model_missing",
+                advice=["Server models: " + ", ".join(models[:8]), "Re-select the model in Workflow models."])
 
     def generate(self, system: str, user: str, *, json_schema: dict[str, Any] | None = None,
                  expected_tokens: int = 800, on_progress: ProgressFn = _noop_progress,

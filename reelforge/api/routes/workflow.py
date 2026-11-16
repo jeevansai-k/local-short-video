@@ -19,6 +19,7 @@ from ...models.workflow import (
     make_lookup,
     merged_map,
     ollama_record,
+    openai_record,
     resolve_stage_models,
     save_preset,
 )
@@ -58,6 +59,21 @@ def _live_ollama(state: AppState) -> tuple[bool, list[dict[str, Any]]]:
         return False, []
 
 
+def _live_openai(state: AppState) -> tuple[bool, list[dict[str, Any]]]:
+    """Models the OpenAI-compatible server (LM Studio / llama.cpp) lists, so you pick the exact one."""
+    app = state.settings()
+    try:
+        base = check_engine_url(app.openai_compat_url, allow_remote=state.env.allow_remote_backends,
+                                what="OpenAI-compatible server")
+        with httpx.Client(timeout=3.0, trust_env=False) as c:
+            r = c.get(base + "/models")
+            if r.status_code >= 400:
+                return False, []
+            return True, [openai_record(m["id"]) for m in r.json().get("data", []) if m.get("id")]
+    except Exception:
+        return False, []
+
+
 def _option(key: str, rec: dict[str, Any]) -> dict[str, Any]:
     c = check_assignment(key, rec)
     comp = rec.get("compat") or {}
@@ -76,6 +92,8 @@ def build_workflow(state: AppState, project: str | None) -> dict[str, Any]:
     known = {r["id"] for r in records}
     have_tags = {r["name"] for r in records if r.get("format") == "ollama"}
     records = records + [r for r in live if r["id"] not in known and r["name"] not in have_tags]
+    openai_ok, openai_live = _live_openai(state)
+    records += openai_live
     effective = merged_map(app, cfg)
     stages = []
     for key, spec in STAGES.items():
@@ -100,7 +118,7 @@ def build_workflow(state: AppState, project: str | None) -> dict[str, Any]:
         resolved = {"ok": False, "error": exc.message, "advice": exc.advice}
     return {"project": cfg.slug if cfg else None, "global_map": app.model_map.model_dump(),
             "project_map": cfg.model_map if cfg else {}, "effective_map": effective, "stages": stages,
-            "resolved": resolved, "ollama_reachable": reachable, "presets": list_presets(state.db)}
+            "resolved": resolved, "ollama_reachable": reachable, "openai_reachable": openai_ok, "presets": list_presets(state.db)}
 
 
 @router.get("/models/workflow")
@@ -121,6 +139,7 @@ def _validate_map(state: AppState, mapping: dict[str, str | None]) -> dict[str, 
     if bad:
         raise ValidationFailed(f"Unknown stage key(s): {', '.join(bad)}. Use {', '.join(STAGE_MAP_KEYS)}.")
     _, live = _live_ollama(state)
+    live = live + _live_openai(state)[1]
     lookup = make_lookup(state.scanner, live)
     report: dict[str, dict[str, Any]] = {}
     for key, mid in mapping.items():

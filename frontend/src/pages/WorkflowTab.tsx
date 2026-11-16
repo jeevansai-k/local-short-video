@@ -13,7 +13,7 @@ const NONE_LABEL: Partial<Record<ModelMapKey, string>> = {
   caption_model: "None — word timing from the voice engine / script (0 GB VRAM)",
 };
 const STAGE_HELP: Record<ModelMapKey, string> = {
-  script_model: "Writes the scene-by-scene script as JSON. Ollama tags run as-is; a GGUF file is served by llama.cpp / LM Studio. Weights + KV cache (grows with context) must fit in free VRAM or the layers spill to system RAM.",
+  script_model: "Writes the scene-by-scene script as JSON. Ollama tags and the models your LM Studio / llama.cpp server lists are selectable (a GGUF file on disk is not — load it in the server and pick it from the server list). Weights + KV cache (grows with context) must fit in free VRAM or the layers spill to system RAM.",
   voice_model: "Text-to-speech. Kokoro v1.0 (ONNX, 24 kHz, ~0.3 GB) and Piper voices (ONNX, 22.05 kHz) run on the CPU by default, so they use no VRAM. Output is resampled to 48 kHz at assembly.",
   keyframes_model: "One still image per scene through ComfyUI. FLUX.1 schnell GGUF (4 steps, CFG 1.0), SDXL / SDXL-Lightning checkpoints (4–25 steps, CFG 1–7) and SD 1.5 (20 steps, CFG 7) have built-in workflows. VAE and text encoders are picked automatically from your registry.",
   motion_model: "Optional image-to-video for selected scenes. Wan 2.2 TI2V 5B (GGUF Q4_K_M recommended on 6 GB; frame counts 4k+1, sizes in multiples of 32). Scenes without AI motion always use Ken Burns.",

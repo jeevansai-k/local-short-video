@@ -29,6 +29,7 @@ from .scanner import ModelScanner
 
 NONE = "none"
 OLLAMA_PREFIX = "ollama:"
+OPENAI_PREFIX = "openai:"  # a model id reported by an OpenAI-compatible server (LM Studio, llama.cpp)
 PRESETS_KEY = "workflow_presets"
 
 
@@ -72,6 +73,14 @@ def ollama_record(tag: str, size_bytes: int = 0, params: str = "", quant: str = 
             "compat": {"status": "ok", "label": "Served by Ollama", "notes": []}, "details": {}, "live": True}
 
 
+def openai_record(model_id: str) -> dict[str, Any]:
+    return {"id": f"{OPENAI_PREFIX}{model_id}", "name": model_id, "path": "", "kind": "llm", "family": "",
+            "format": "openai_compat", "quant": "", "size_bytes": 0, "weights_gb": None, "stages": ["script"],
+            "usable_with": ["openai_compat"], "warnings": [], "missing": [],
+            "compat": {"status": "ok", "label": "Served by LM Studio / llama.cpp server", "notes": []},
+            "details": {}, "live": True}
+
+
 # ------------------------------------------------------------------ compatibility
 def check_assignment(key: str, rec: dict[str, Any]) -> Compat:
     """Is this registry record the right kind/architecture/format for the stage?"""
@@ -91,12 +100,13 @@ def check_assignment(key: str, rec: dict[str, Any]) -> Compat:
     comfy = rec.get("comfy")
     role = (rec.get("details") or {}).get("role")
     if key == "script_model":
-        if fmt not in ("ollama", "gguf"):
+        if fmt == "gguf":
+            c.errors.append(f"'{name}' is a GGUF file on disk. ReelForge cannot tell which model your LM Studio / "
+                            "llama.cpp server loads from it. Start the server with it and choose it from the server's "
+                            "model list instead (listed as 'LM Studio / server' in this drop-down).")
+        elif fmt not in ("ollama", "openai_compat"):
             c.errors.append(f"'{name}' is a {fmt} checkpoint. ReelForge runs script models through Ollama or an "
                             "OpenAI-compatible server (llama.cpp / LM Studio); import it there first.")
-        elif fmt == "gguf":
-            c.warnings.append("A GGUF file is served by llama.cpp / LM Studio: load it there; ReelForge uses the "
-                              "server's loaded model.")
     elif key == "voice_model":
         if fam not in ("kokoro", "piper"):
             c.errors.append(f"'{name}' ({fam or 'unknown family'}) is not a Kokoro ONNX or Piper voice model.")
@@ -178,8 +188,8 @@ def apply_assignment(sm: StageModels, key: str, model_id: str, rec: dict[str, An
     if key == "script_model":
         if fmt == "ollama":
             sm.llm.backend, sm.llm.model = "ollama", rec["name"]
-        else:
-            sm.llm.backend, sm.llm.model = "openai_compat", ""
+        else:  # openai_compat: always an explicit server model id, never "whatever is first"
+            sm.llm.backend, sm.llm.model = "openai_compat", rec["name"]
     elif key == "voice_model":
         sm.tts.backend = "kokoro_onnx" if fam == "kokoro" else "piper"
         sm.tts.model_path = rec["path"]
@@ -228,6 +238,8 @@ def make_lookup(scanner: ModelScanner, live_ollama: list[dict[str, Any]] | None 
     def lookup(model_id: str) -> dict[str, Any] | None:
         if model_id.startswith(OLLAMA_PREFIX):
             return live.get(model_id) or ollama_record(model_id[len(OLLAMA_PREFIX):])
+        if model_id.startswith(OPENAI_PREFIX):
+            return live.get(model_id) or openai_record(model_id[len(OPENAI_PREFIX):])
         try:
             return scanner.get(model_id)
         except NotFound:

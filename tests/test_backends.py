@@ -93,6 +93,23 @@ def test_openai_compat_stream() -> None:
     assert llm.generate("s", "u") == '{"a": 1}'
 
 
+def test_openai_compat_never_guesses_between_several_models() -> None:
+    """LM Studio lists every downloaded model; an unselected model must not silently become the first (huge) one."""
+    from reelforge.errors import ModelNotConfigured
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": [{"id": "qwen-27b"}, {"id": "unsloth/qwen3.5-4b"}]})
+    transport = httpx.MockTransport(handler)
+    with pytest.raises(ModelNotConfigured, match="will not guess") as ei:
+        OpenAICompatLLM("http://127.0.0.1:1234/v1", "", transport=transport).check()
+    assert any("qwen3.5-4b" in a for a in ei.value.advice)
+    llm = OpenAICompatLLM("http://127.0.0.1:1234/v1", "unsloth/qwen3.5-4b", transport=transport)
+    llm.check()
+    assert llm.model == "unsloth/qwen3.5-4b"
+    with pytest.raises(ModelNotConfigured, match="no model named"):
+        OpenAICompatLLM("http://127.0.0.1:1234/v1", "nope", transport=transport).check()
+
+
 # ----------------------------------------------------------------- ComfyUI
 def png_bytes() -> bytes:
     buf = io.BytesIO()

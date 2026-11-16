@@ -83,6 +83,25 @@ def test_incompatible_assignments_are_rejected(client) -> None:
     assert client.get("/api/models/workflow").json()["global_map"]["voice_model"] is None
 
 
+def test_lm_studio_model_is_selected_explicitly_and_gguf_file_is_refused(client, monkeypatch) -> None:
+    from reelforge.api.routes import workflow as wf_routes
+    from reelforge.models.workflow import openai_record
+
+    live = [openai_record("qwen-27b"), openai_record("unsloth/qwen3.5-4b")]
+    monkeypatch.setattr(wf_routes, "_live_openai", lambda state: (True, live))
+    stage = next(s for s in client.get("/api/models/workflow").json()["stages"] if s["key"] == "script_model")
+    server = {o["name"]: o for o in stage["options"] if o["format"] == "openai_compat"}
+    assert set(server) == {"qwen-27b", "unsloth/qwen3.5-4b"} and server["unsloth/qwen3.5-4b"]["compatible"]
+    gguf = next(o for o in stage["options"] if o["format"] == "gguf")        # the file on disk
+    assert not gguf["compatible"] and "server's" in gguf["errors"][0]
+    r = client.put("/api/models/workflow", json={"model_map": {"script_model": gguf["id"]}})
+    assert r.status_code == 422
+    r = client.put("/api/models/workflow", json={"model_map": {"script_model": "openai:unsloth/qwen3.5-4b"}})
+    assert r.status_code == 200, r.text
+    sm = resolve_stage_models(client.rf.settings(), None, client.rf.db).sm
+    assert sm.llm.backend == "openai_compat" and sm.llm.model == "unsloth/qwen3.5-4b"   # never ""
+
+
 def test_save_load_and_resolve_all_five_stages(client) -> None:
     m = ids(client)
     r = client.put("/api/models/workflow", json={"model_map": m})

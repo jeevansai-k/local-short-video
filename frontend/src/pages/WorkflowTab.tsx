@@ -201,11 +201,15 @@ function AddModels({ folders, onChanged }: { folders: Workflow["folders"]; onCha
   const [path, setPath] = useState("");
   const [browse, setBrowse] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ path: string; indexed: { name: string; kind: string; missing: string[] }[]; problems: string[] } | null>(null);
   const add = async (p: string) => {
     setBusy(true);
+    setResult(null);
     try {
-      const r = await api<{ path: string }>("/models/folders", { body: { path: p, scan: true } });
-      toast.success("Folder added", `Scanning ${r.path} (read-only)…`);
+      const r = await api<{ path: string; indexed: { name: string; kind: string; missing: string[] }[]; problems: string[] }>("/models/folders", { body: { path: p, scan: true } });
+      setResult({ path: p, indexed: r.indexed, problems: r.problems });
+      if (r.indexed.length) toast.success(`Found ${r.indexed.map((m) => m.name).join(", ")}`, "It now appears in the lists below.");
+      else toast.info("Folder added, but no model was recognised in it", "See the explanation under the box.");
       setPath("");
       onChanged();
     } catch (e) {
@@ -230,6 +234,16 @@ function AddModels({ folders, onChanged }: { folders: Workflow["folders"]; onCha
         <button type="button" className="btn" onClick={() => setBrowse(true)}><Search className="size-4" /> Browse…</button>
         <button className="btn btn-primary" disabled={!path.trim() || busy}>{busy ? <Spinner /> : <FolderPlus className="size-4" />} Add & scan</button>
       </form>
+      {result && (
+        <div role="status" aria-live="polite" className={result.indexed.length ? "mt-3 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-xs dark:border-emerald-900 dark:bg-emerald-950/30" : "mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs dark:border-amber-800 dark:bg-amber-950/30"}>
+          <div className="font-medium break-all">{result.path}</div>
+          {result.indexed.map((m) => (
+            <div key={m.name}>✓ Recognised <b>{m.name}</b> as a {m.kind.toUpperCase()} model.{m.missing.length ? <span className="text-amber-700 dark:text-amber-300"> Still needed: {m.missing.join("; ")}</span> : null}</div>
+          ))}
+          {result.problems.map((t, i) => <div key={i} className={result.indexed.length ? "muted" : ""}>{result.indexed.length ? "" : "✗ "}{t}</div>)}
+        </div>
+      )}
+      {scan?.errors?.length ? <div className="mt-2 text-xs text-amber-700 dark:text-amber-300">Scan notes: {scan.errors.slice(0, 3).join(" · ")}</div> : null}
       {scan?.running && <div className="muted mt-2 text-xs"><Spinner className="mr-1 inline size-3" /> Scanning {scan.folder} — {scan.files_seen} files checked</div>}
       {scan && !scan.running && scan.message && <div className="muted mt-2 text-xs">{scan.message}</div>}
       <ul className="mt-3 divide-y divide-zinc-200 text-sm dark:divide-zinc-800">

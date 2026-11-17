@@ -32,11 +32,14 @@ function FoldersCard() {
   const sugg = useQuery({ queryKey: ["folder-suggestions"], queryFn: () => api<{ label: string; path: string }[]>("/models/folders/suggestions") });
   const add = async (p: string) => {
     try {
-      await api("/models/folders", { body: { path: p, scan: true } });
+      const r = await api<{ indexed: { name: string }[]; problems: string[] }>("/models/folders", { body: { path: p, scan: true } });
       setPath("");
       qc.invalidateQueries({ queryKey: ["folders"] });
+      qc.invalidateQueries({ queryKey: ["models"] });
+      qc.invalidateQueries({ queryKey: ["workflow"] });
       qc.invalidateQueries({ queryKey: ["folder-suggestions"] });
-      toast.success("Folder added", "Scanning (read-only)…");
+      if (r.indexed.length) toast.success(`Found ${r.indexed.map((m) => m.name).join(", ")}`, "Scanning the rest of the folder (read-only)…");
+      else toast.info("Added, but no model was recognised there", r.problems[0]);
     } catch (e) {
       toast.error(e);
     }

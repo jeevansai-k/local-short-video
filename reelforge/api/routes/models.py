@@ -53,10 +53,13 @@ def folders(state: AppState = Depends(get_state)) -> list[dict[str, Any]]:
 
 @router.post("/models/folders")
 def add_folder(body: FolderBody, state: AppState = Depends(get_state)) -> dict[str, Any]:
-    row = state.scanner.add_folder(body.path, body.label)
+    result = state.scanner.index_path(body.path, state.settings().vram_reserve_gb)   # exact file/folder, right now
+    row = result["folder"]
+    if body.label and not row.get("builtin"):
+        state.db.execute("UPDATE model_folders SET label=? WHERE id=?", (body.label, row["id"]))
     if body.scan:
-        _scan_async(state, [row["id"]])
-    return row
+        _scan_async(state, [row["id"]])      # then the rest of that folder, in the background (breadth-first)
+    return {**row, "indexed": result["models"], "problems": result["problems"]}
 
 
 @router.delete("/models/folders/{folder_id}")

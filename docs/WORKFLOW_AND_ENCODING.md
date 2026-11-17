@@ -170,6 +170,14 @@ ComfyUI only loads from its own `models/` sub-folders, so an image or video mode
 `diffusion_models/`, `vae/`, `text_encoders/` or `loras/` (never copies or moves your file). It needs ComfyUI's models folder
 to be registered first. On Windows, symbolic links need Developer Mode; otherwise copy the file or use `extra_model_paths.yaml`.
 
+### If a model still does not show up
+
+Adding a path indexes **that exact file or folder immediately** (it does not wait for a folder walk), and the page tells you what was
+recognised or exactly why not: a path that does not exist (with a "drive not mounted?" hint for `/mnt` and `/media`, or the list of
+files that *are* in the folder so a typo is easy to spot), no permission to read, a file type that is not a model, or an `.onnx` that is
+neither Kokoro-style (name / folder / `voices-*.bin`) nor Piper (`.onnx.json`). Folder scans walk breadth-first, so a model in a
+shallow folder is found even when a registered parent also holds a very large, deep tree.
+
 ## 11. No script model chosen?
 
 LM Studio and Ollama are equal citizens for the Script writer. If no model is assigned (and none is set in the stage settings), a run

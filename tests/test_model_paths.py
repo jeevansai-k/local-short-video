@@ -48,7 +48,7 @@ def test_a_model_file_path_registers_its_folder_and_shows_up_in_voice(client, tm
     assert saved.status_code == 200 and saved.json()["resolved"]["ok"]
 
     bad = client.post("/api/models/folders", json={"path": str(tmp_path / "nope" / "x.onnx")})
-    assert bad.status_code == 422 and "mounted" in bad.json()["error"]["message"]
+    assert bad.status_code == 422 and "Nothing exists at" in bad.json()["error"]["message"]
 
 
 def test_kokoro_is_recognised_by_folder_name_or_voices_file(tmp_path) -> None:
@@ -145,3 +145,83 @@ def test_image_models_outside_comfyui_can_be_linked_in_one_click(client, tmp_pat
     assert (comfy / "vae" / ae.name).is_symlink()
     assert client.post(f"/api/models/{ok['id']}/link-comfyui").status_code == 422          # already inside ComfyUI
     assert ae.exists() and flux.exists()                                                    # originals untouched
+
+
+def test_the_exact_file_is_indexed_immediately_without_waiting_for_a_folder_scan(client, tmp_path) -> None:
+    """The reported failure: the voice model stayed invisible. A file path must work at once, scan or no scan."""
+    reels = tmp_path / "reelsmodels"
+    reels.mkdir()
+    (reels / "kokoro-v1.0.onnx").write_bytes(b"\x08\x07fake")
+    r = client.post("/api/models/folders", json={"path": str(reels / "kokoro-v1.0.onnx"), "scan": False}).json()
+    assert [m["name"] for m in r["indexed"]] == ["kokoro-v1.0"] and r["problems"] == []
+    assert any("voices" in x for x in r["indexed"][0]["missing"])                    # still honest about the voices file
+    # visible right away - no scanner.scan() call in between
+    assert [o["name"] for o in stage(client, "voice_model")["options"]] == ["kokoro-v1.0"]
+    # adding the same file again is harmless
+    again = client.post("/api/models/folders", json={"path": str(reels / "kokoro-v1.0.onnx"), "scan": False}).json()
+    assert [m["name"] for m in again["indexed"]] == ["kokoro-v1.0"]
+    assert len(client.get("/api/models").json()["models"]) == 1
+
+
+def test_a_path_that_yields_nothing_explains_why(client, tmp_path) -> None:
+    d = tmp_path / "mystery"
+    d.mkdir()
+    (d / "model.onnx").write_bytes(b"x")                                              # no kokoro name, no voices, no .json
+    r = client.post("/api/models/folders", json={"path": str(d / "model.onnx"), "scan": False}).json()
+    assert r["indexed"] == [] and "not recognised as a voice model" in r["problems"][0]
+    assert any("voices-v1.0.bin" in t for t in r["problems"])
+    (d / "notes.txt").write_text("hi")
+    t = client.post("/api/models/folders", json={"path": str(d / "notes.txt"), "scan": False}).json()
+    assert "not a model file type" in t["problems"][0]
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    e = client.post("/api/models/folders", json={"path": str(empty), "scan": False}).json()
+    assert "No model was recognised" in e["problems"][0] and "empty" in e["problems"][0]
+    # a typo in the file name lists what IS in the folder so the right name can be spotted
+    typo = client.post("/api/models/folders", json={"path": str(d / "kokoro-v1.0.onx")}).json()["error"]
+    assert "Nothing exists" in typo["message"] and any("model.onnx" in a for a in typo["advice"])
+    # an unmounted drive gets a mount hint
+    gone = client.post("/api/models/folders", json={"path": "/mnt/definitely-not-mounted/models/kokoro-v1.0.onnx"}).json()["error"]
+    assert any("mounted" in a for a in gone["advice"])
+
+
+def test_unreadable_files_are_reported_not_ignored(client, tmp_path) -> None:
+    import os
+
+    if not hasattr(os, "geteuid") or os.geteuid() == 0:
+        pytest.skip("root ignores permission bits")
+    f = tmp_path / "locked" / "kokoro-v1.0.onnx"
+    f.parent.mkdir()
+    f.write_bytes(b"x")
+    f.chmod(0)
+    try:
+        r = client.post("/api/models/folders", json={"path": str(f), "scan": False}).json()
+        text = str(r)
+        assert "permission" in text.lower() or "cannot read" in text.lower()
+    finally:
+        f.chmod(0o600)
+
+
+def test_the_scan_is_breadth_first_so_shallow_folders_are_never_starved(env, db, tmp_path, monkeypatch) -> None:
+    from reelforge.models import scanner as scanner_mod
+    from reelforge.models.scanner import ModelScanner
+
+    root = tmp_path / "LMmodels"
+    deep = root / "unsloth" / "Qwen" / "GGUF" / "x" / "y"
+    deep.mkdir(parents=True)
+    (root / "reelsmodels").mkdir()
+    (root / "reelsmodels" / "kokoro-v1.0.onnx").write_bytes(b"x")
+    order: list[str] = []
+    real = scanner_mod.os.scandir
+
+    def spy(path):
+        order.append(os.path.relpath(str(path), str(root)))
+        return real(path)
+    import os
+
+    monkeypatch.setattr(scanner_mod.os, "scandir", spy)
+    sc = ModelScanner(db)
+    sc.add_folder(str(root))
+    sc.scan()
+    assert order.index("reelsmodels") < order.index(os.path.join("unsloth", "Qwen", "GGUF"))   # shallow before deep
+    assert [m["name"] for m in sc.list()] == ["kokoro-v1.0"]

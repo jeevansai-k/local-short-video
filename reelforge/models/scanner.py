@@ -7,6 +7,7 @@ import os
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ from .detectors import (
     detect_safetensors,
     detect_transformers,
 )
+from .explain import explain_path
 
 log = logging.getLogger(__name__)
 
@@ -291,13 +293,13 @@ class ModelScanner:
     def _scan_folder(self, root: Path, budget: dict[str, Any], st: ScanStatus) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         deadline = time.monotonic() + TIME_BUDGET_S
-        stack: list[tuple[Path, int]] = [(root, 0)]
+        stack: deque[tuple[Path, int]] = deque([(root, 0)])   # breadth-first: shallow folders are never starved by deep trees
         entries_seen = 0
         while stack:
             if time.monotonic() > deadline:
                 st.errors.append(f"Scan of {root} stopped after {int(TIME_BUDGET_S)} s (folder too large).")
                 break
-            d, depth = stack.pop()
+            d, depth = stack.popleft()
             try:
                 with os.scandir(d) as it:
                     entries = list(it)
@@ -351,24 +353,63 @@ class ModelScanner:
                     self._emit()
                 p = Path(e.path)
                 try:
-                    if ext == ".gguf":
-                        rec = detect_gguf(p, budget)
-                    elif ext in (".safetensors", ".sft"):
-                        rec = detect_safetensors(p, budget)
-                    elif ext == ".onnx":
-                        rec = detect_onnx(p, budget, names)
-                    elif ext in PICKLE_EXT:
-                        if e.stat().st_size < 1_000_000:
-                            continue  # small .bin/.pt files are rarely models (optimizer states, voices...)
-                        rec = detect_pickle(p, budget)
-                    else:
-                        rec = None
+                    rec = self._detect_file(p, ext, names, budget)
                 except OSError as exc:
                     st.errors.append(f"Cannot read {p.name}: {exc}")
                     continue
                 if rec:
                     out.append(rec)
         return out
+
+    @staticmethod
+    def _detect_file(p: Path, ext: str, names: set[str], budget: dict[str, Any]) -> dict[str, Any] | None:
+        if ext == ".gguf":
+            return detect_gguf(p, budget)
+        if ext in (".safetensors", ".sft"):
+            return detect_safetensors(p, budget)
+        if ext == ".onnx":
+            return detect_onnx(p, budget, names)
+        if ext in PICKLE_EXT:
+            if p.stat().st_size < 1_000_000:
+                return None  # small .bin/.pt files are rarely models (optimizer states, voices...)
+            return detect_pickle(p, budget)
+        return None
+
+    def index_path(self, path: str, reserve_gb: float = 0.8) -> dict[str, Any]:
+        """Detect and register ONE model file (or model folder) directly - no folder walk, so it works even when the
+        surrounding tree is huge or slow. Returns ``{"folder", "models": [...], "problems": [...]}``; ``problems``
+        explains exactly why nothing was recognised."""
+        raw = os.path.expandvars((path or "").strip().strip('"').strip("'"))
+        p = Path(raw).expanduser()
+        if not raw or not p.is_absolute():
+            raise ValidationFailed("Use a full (absolute) path, e.g. /mnt/data/models/kokoro-v1.0.onnx")
+        if not p.exists():
+            why = explain_path(p)
+            raise ValidationFailed(why[0], advice=why[1:], details={"problems": why})
+        folder = self.add_folder(str(p.parent if p.is_file() else p))      # raises with a clear message if unreadable
+        covering = self.covering_folder(p if p.is_dir() else p.parent) or folder
+        budget = hardware_budget(reserve_gb)
+        st = ScanStatus()
+        records: list[dict[str, Any]] = []
+        try:
+            if p.is_file():
+                names = set(os.listdir(p.parent))
+                rec = self._detect_file(p, p.suffix.lower(), names, budget)
+                records = [rec] if rec else []
+            elif p.is_dir():
+                records = self._scan_folder(p, budget, st)
+        except OSError as exc:
+            return {"folder": folder, "models": [], "problems": [f"Cannot read {p}: {exc.strerror or exc}."]}
+        with self.db.transaction():
+            for rec in records:
+                self.db.conn.execute(
+                    "INSERT OR REPLACE INTO models(id, folder_id, path, size, mtime, data, scanned_at) VALUES(?,?,?,?,?,?,?)",
+                    (rec["id"], covering["id"], rec["path"], rec["size_bytes"], 0, dumps(rec), time.time()))
+        if records:
+            self._link_companions()
+        problems = list(st.errors) + ([] if records else explain_path(p))
+        return {"folder": folder, "models": [{"id": r["id"], "name": r["name"], "kind": r["kind"], "family": r["family"],
+                                              "missing": r["missing"]} for r in records], "problems": problems}
 
     def _link_companions(self) -> None:
         rows = self.db.query("SELECT id, data FROM models")

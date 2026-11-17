@@ -1,10 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Bookmark, CircleCheck, FlaskConical, RefreshCw, Save, Trash2, Undo2, Wand2, X } from "lucide-react";
+import { ArrowRight, Bookmark, CircleCheck, FlaskConical, FolderPlus, Link2, RefreshCw, Save, Search, Trash2, Undo2, Wand2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
+import { useEvents } from "../api/events";
 import { useSanitizerReport, useSettings, useWorkflow } from "../api/hooks";
 import type { LlmTestResult, ModelMapKey, Workflow, WorkflowOption, WorkflowStage } from "../api/types";
 import { ErrorCallout, Notice, useToast } from "../components/feedback";
+import { FolderBrowser } from "../components/FolderBrowser";
 import { ModelPicker, type PickerOption } from "../components/ModelPicker";
 import { Badge, Card, Spinner, Tabs } from "../components/ui";
 import type { Tone } from "../lib/format";
@@ -104,7 +106,55 @@ function ScriptTools({ stage, value, onApplied }: { stage: WorkflowStage; value:
   );
 }
 
-function StageRow({ stage, value, onChange, onApplied }: { stage: WorkflowStage; value: string; onChange: (v: string) => void; onApplied: () => void }) {
+const EMPTY_HINT: Record<ModelMapKey, string> = {
+  script_model: "Start LM Studio or Ollama (Settings → Local services can do it) and press Refresh Models.",
+  voice_model: "Add the folder (or the file) of kokoro-v1.0.onnx — keep voices-v1.0.bin next to it — or a Piper voice (.onnx + .onnx.json).",
+  keyframes_model: "Add ComfyUI's models folder, or the folder that holds your FLUX GGUF / SDXL / SD 1.5 file.",
+  motion_model: "Optional. Add the folder that holds a Wan 2.2 TI2V 5B file.",
+  caption_model: "Optional. Add the folder of a faster-whisper model (model.bin + config.json + vocabulary/tokenizer).",
+};
+
+function LinkIntoComfy({ options, comfyDir, onDone }: { options: WorkflowOption[]; comfyDir: string | null; onDone: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const items = options.filter((o) => o.fixable === "link_comfyui");
+  if (items.length === 0) return null;
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs dark:border-amber-800 dark:bg-amber-950/30">
+      <div className="font-medium">Found, but outside ComfyUI's folders — ComfyUI only loads models from its own <span className="kbd">models/</span> sub-folders.</div>
+      {!comfyDir && <p className="mt-1">Add ComfyUI's models folder above (for example <span className="kbd">~/AI/ComfyUI/models</span>) so these can be linked into it.</p>}
+      <ul className="mt-2 space-y-1.5">
+        {items.map((o) => (
+          <li key={o.id} className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{o.name}</span>
+            <span className="muted truncate font-mono text-[11px]" title={o.path}>{o.path}</span>
+            <button
+              className="btn btn-sm ml-auto"
+              disabled={!comfyDir || busy === o.id}
+              title="Creates a symbolic link inside ComfyUI's models folder. Your file is not copied or moved."
+              onClick={async () => {
+                setBusy(o.id);
+                try {
+                  const r = await api<{ linked: string }>(`/models/${o.id}/link-comfyui`, { method: "POST" });
+                  toast.success("Linked into ComfyUI", r.linked);
+                  onDone();
+                } catch (e) {
+                  toast.error(e);
+                } finally {
+                  setBusy(null);
+                }
+              }}
+            >
+              {busy === o.id ? <Spinner /> : <Link2 className="size-3.5" />} Link into ComfyUI
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function StageRow({ stage, value, onChange, onApplied, comfyDir }: { stage: WorkflowStage; value: string; onChange: (v: string) => void; onApplied: () => void; comfyDir: string | null }) {
   const selected = stage.options.find((o) => o.id === value);
   const missing = !!value && value !== NONE && !selected;
   const id = `wf-${stage.key}`;
@@ -121,10 +171,16 @@ function StageRow({ stage, value, onChange, onApplied }: { stage: WorkflowStage;
           <ModelPicker value={value} onChange={onChange} options={options} extras={extras} ariaLabel={stage.label} unsetLabel="— not assigned: use the Stage parameters tab —" />
         </div>
         {stage.options.length === 0 && (
-          <p className="text-xs text-amber-700 dark:text-amber-300">
-            No {stage.label.toLowerCase()} models found. Start LM Studio / Ollama, add a model folder or download one in Downloads, then press Refresh.
-          </p>
+          <div className="text-xs text-amber-700 dark:text-amber-300">
+            No {stage.label.toLowerCase()} models found yet. {EMPTY_HINT[stage.key]}
+            {stage.key !== "script_model" && (
+              <button type="button" className="ml-1 underline" onClick={() => { const el = document.getElementById("wf-add-path"); el?.scrollIntoView({ behavior: "smooth", block: "center" }); (el as HTMLInputElement | null)?.focus(); }}>
+                Add a folder or file…
+              </button>
+            )}
+          </div>
         )}
+        {(stage.key === "keyframes_model" || stage.key === "motion_model") && <LinkIntoComfy options={stage.options} comfyDir={comfyDir} onDone={onApplied} />}
         {selected && <div className="muted text-xs">{selected.live_server ? `Reported by your local ${selected.provider} server` : selected.path}</div>}
         {selected?.warnings.slice(0, 3).map((w, i) => <div key={i} className="text-xs text-amber-700 dark:text-amber-300">{w}</div>)}
         {selected && selected.risk === "high" && (
@@ -136,6 +192,57 @@ function StageRow({ stage, value, onChange, onApplied }: { stage: WorkflowStage;
         {stage.key === "script_model" && <ScriptTools stage={stage} value={value} onApplied={onApplied} />}
       </div>
     </div>
+  );
+}
+
+function AddModels({ folders, onChanged }: { folders: Workflow["folders"]; onChanged: () => void }) {
+  const toast = useToast();
+  const scan = useEvents((x) => x.scan);
+  const [path, setPath] = useState("");
+  const [browse, setBrowse] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const add = async (p: string) => {
+    setBusy(true);
+    try {
+      const r = await api<{ path: string }>("/models/folders", { body: { path: p, scan: true } });
+      toast.success("Folder added", `Scanning ${r.path} (read-only)…`);
+      setPath("");
+      onChanged();
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card
+      title={<span className="flex items-center gap-2"><FolderPlus className="size-4" /> Where are your models?</span>}
+      subtitle="Paste the path of a model file or its folder (for example /mnt/data/models/kokoro-v1.0.onnx). The folder is scanned read-only and every model in it appears in the lists below. Nothing is moved or copied."
+      actions={
+        <button className="btn btn-sm" disabled={scan?.running} onClick={async () => { try { await api("/models/scan", { body: {} }); } catch (e) { toast.error(e); } }}>
+          {scan?.running ? <Spinner /> : <RefreshCw className="size-3.5" />} Rescan all
+        </button>
+      }
+    >
+      <FolderBrowser open={browse} onClose={() => setBrowse(false)} onPick={add} title="Choose a folder that contains models" />
+      <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (path.trim()) add(path.trim()); }}>
+        <input id="wf-add-path" className="input min-w-[260px] flex-1 font-mono text-xs" spellCheck={false} placeholder="/mnt/windows/AI-source/LMmodels/reelsmodels/kokoro-v1.0.onnx" value={path} onChange={(e) => setPath(e.target.value)} aria-label="Path of a model file or folder" />
+        <button type="button" className="btn" onClick={() => setBrowse(true)}><Search className="size-4" /> Browse…</button>
+        <button className="btn btn-primary" disabled={!path.trim() || busy}>{busy ? <Spinner /> : <FolderPlus className="size-4" />} Add & scan</button>
+      </form>
+      {scan?.running && <div className="muted mt-2 text-xs"><Spinner className="mr-1 inline size-3" /> Scanning {scan.folder} — {scan.files_seen} files checked</div>}
+      {scan && !scan.running && scan.message && <div className="muted mt-2 text-xs">{scan.message}</div>}
+      <ul className="mt-3 divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
+        {folders.map((f) => (
+          <li key={f.id} className="flex flex-wrap items-center gap-2 py-1.5">
+            <span className="muted min-w-0 flex-1 truncate font-mono text-xs" title={f.path}>{f.path}</span>
+            {!f.exists && <Badge tone="danger">missing / not mounted</Badge>}
+            <Badge>{f.model_count} {f.model_count === 1 ? "model" : "models"}</Badge>
+          </li>
+        ))}
+        {folders.length === 0 && <li className="muted py-1.5 text-xs">No folders registered yet.</li>}
+      </ul>
+    </Card>
   );
 }
 
@@ -267,7 +374,9 @@ export default function WorkflowTab() {
     const m = scope === "project" ? { ...wf.data.global_map, ...wf.data.project_map } : wf.data.global_map;
     return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v ?? ""]));
   }, [wf.data, scope]);
-  useEffect(() => setDraft(source as Record<string, string>), [source]);
+  // reset the draft only when the SAVED values really change - a refresh (add folder, link, rescan) must not drop unsaved picks
+  const sourceKey = JSON.stringify(source);
+  useEffect(() => setDraft(source as Record<string, string>), [sourceKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (wf.isLoading) return <Spinner />;
   if (wf.error) return <ErrorCallout error={wf.error} />;
@@ -296,6 +405,7 @@ export default function WorkflowTab() {
   return (
     <div className="space-y-5">
       <SanitizerNotice />
+      <AddModels folders={data.folders} onChanged={() => qc.invalidateQueries({ queryKey: ["workflow"] })} />
       <Notice title="One model per stage, loaded one at a time">
         Stages run in order — script → voice → keyframes → AI motion → captions → FFmpeg assembly. Before each heavy stage ReelForge unloads the previous engine
         (Ollama <span className="kbd">keep_alive 0</span>, ComfyUI <span className="kbd">/free</span>, in-process models are released), checks free VRAM against the
@@ -318,7 +428,7 @@ export default function WorkflowTab() {
         }
       >
         {data.stages.map((s) => (
-          <StageRow key={s.key} stage={s} value={draft[s.key] ?? ""} onChange={(v) => setDraft({ ...draft, [s.key]: v })} onApplied={() => qc.invalidateQueries({ queryKey: ["workflow"] })} />
+          <StageRow key={s.key} stage={s} value={draft[s.key] ?? ""} onChange={(v) => setDraft({ ...draft, [s.key]: v })} onApplied={() => qc.invalidateQueries({ queryKey: ["workflow"] })} comfyDir={data.comfyui_models_dir} />
         ))}
         {saveErr ? <div className="mt-3"><ErrorCallout error={saveErr} /></div> : null}
       </Card>

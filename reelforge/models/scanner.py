@@ -73,9 +73,11 @@ class ModelScanner:
             raise ValidationFailed("Enter a folder path.")
         p = Path(os.path.expandvars(raw)).expanduser()
         if not p.is_absolute():
-            raise ValidationFailed("Use a full (absolute) folder path, e.g. C:\\ComfyUI\\models or /home/me/models.")
+            raise ValidationFailed("Use a full (absolute) path, e.g. C:\\ComfyUI\\models or /home/me/models.")
+        if p.is_file():                      # a model FILE was given: register the folder that holds it
+            p = p.parent
         if not p.is_dir():
-            raise ValidationFailed(f"Folder not found: {p}")
+            raise ValidationFailed(f"Not found: {p}. Check the path (for a drive mounted at /mnt/..., make sure it is mounted).")
         p = p.resolve()
         if p == Path(p.anchor):
             raise ValidationFailed("Scanning a whole drive is too slow. Pick the folder that contains your models.")
@@ -155,6 +157,83 @@ class ModelScanner:
             self._lock.release()
             self._emit()
         return st.to_dict()
+
+    def ensure_registered(self, paths: list[str]) -> list[str]:
+        """Register the folder of every existing model file/folder in ``paths`` (e.g. paths saved in Settings) that
+        no registered folder covers yet. Returns the folders added."""
+        added: list[str] = []
+        for raw in paths:
+            if not raw:
+                continue
+            try:
+                p = Path(os.path.expandvars(raw)).expanduser()
+                if not p.exists() or not p.is_absolute():
+                    continue
+                folder = p.parent if p.is_file() else p
+                if self.covering_folder(folder) is None and folder != Path(folder.anchor):
+                    self.add_folder(str(folder), f"Configured: {folder.name}")
+                    added.append(str(folder))
+            except Exception as exc:  # unreadable mount etc.: never block start-up
+                log.debug("ensure_registered(%s): %s", raw, exc)
+        return added
+
+    # ----------------------------------------------------------- ComfyUI placement
+    COMFY_SUBDIRS = ("unet", "checkpoints", "vae", "diffusion_models", "text_encoders", "clip", "loras")
+
+    def comfy_models_dir(self) -> Path | None:
+        """The ComfyUI ``models`` folder among the registered folders (or one inside them)."""
+        for f in self.folders():
+            for cand in (Path(f["path"]), Path(f["path"]) / "models"):
+                if cand.is_dir() and any((cand / s).is_dir() for s in self.COMFY_SUBDIRS):
+                    return cand
+        return None
+
+    @staticmethod
+    def comfy_subfolder(rec: dict[str, Any]) -> str | None:
+        kind, fmt = rec.get("kind"), rec.get("format")
+        if kind == "vae":
+            return "vae"
+        if kind == "text_encoder":
+            return "text_encoders"
+        if kind == "lora":
+            return "loras"
+        if kind in ("image", "video") and fmt in ("gguf", "safetensors"):
+            if (rec.get("details") or {}).get("role") == "checkpoint":
+                return "checkpoints"
+            return "unet" if fmt == "gguf" else "diffusion_models"
+        return None
+
+    def link_into_comfyui(self, model_id: str) -> dict[str, Any]:
+        """Make a model that lives elsewhere visible to ComfyUI with a symbolic link (no copy, no move)."""
+        rec = self.get(model_id)
+        if rec.get("comfy"):
+            raise ValidationFailed("This model is already inside a ComfyUI models folder.")
+        sub = self.comfy_subfolder(rec)
+        if sub is None:
+            raise ValidationFailed(f"'{rec.get('name')}' ({rec.get('kind')}/{rec.get('format')}) is not a ComfyUI model file.")
+        root = self.comfy_models_dir()
+        if root is None:
+            raise ValidationFailed(
+                "ReelForge does not know where ComfyUI's models folder is.",
+                details={"advice": ["Add ComfyUI's models folder (e.g. ~/AI/ComfyUI/models) as a model folder first.",
+                                    "Or add this folder to ComfyUI's extra_model_paths.yaml."]})
+        src = Path(rec["path"])
+        dst = root / sub / src.name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.is_symlink() or dst.exists():
+            if dst.resolve() != src.resolve():
+                raise ValidationFailed(f"{dst} already exists and is a different file.")
+        else:
+            try:
+                dst.symlink_to(src)
+            except OSError as exc:
+                raise ValidationFailed(
+                    f"Could not create a link in {dst.parent}: {exc.strerror or exc}.",
+                    details={"advice": ["On Windows, enable Developer Mode (allows symbolic links) or copy the file there yourself.",
+                                        "Or add the model's folder to ComfyUI's extra_model_paths.yaml."]}) from exc
+        folder = self.covering_folder(root)
+        self.scan([folder["id"]] if folder else None)
+        return {"linked": str(dst), "subfolder": sub, "comfy_models": str(root)}
 
     # ------------------------------------------------- downloads auto-registration
     def covering_folder(self, path: Path) -> dict[str, Any] | None:

@@ -99,12 +99,13 @@ Event types in `job_event`: `job.status`, `job.started`, `job.completed`, `job.f
 
 | Method | Path | Description |
 |---|---|---|
-| GET / POST | `/models/folders` | list / add `{path, label?, scan?}` (absolute folder path) |
+| GET / POST | `/models/folders` | list / add `{path, label?, scan?}` (absolute folder **or model file** path) |
 | DELETE | `/models/folders/{id}` | remove from the list (files untouched) |
 | GET | `/models/folders/suggestions` | existing well-known folders (Ollama, HF cache, ComfyUI, LM Studio) |
 | GET / POST | `/models/scan` | scan status / start a read-only rescan `{folder_ids?}` |
 | GET | `/models?kind=` | detected models + hardware budget |
 | GET | `/models/{id}` | one detected model |
+| POST | `/models/{id}/link-comfyui` | symlink a model that lives outside ComfyUI into the right `models/` sub-folder |
 | POST | `/models/{id}/use` | bind a detected model to the stage it fits (global model map); VAE / text encoders fill ComfyUI companion slots |
 | GET | `/models/workflow?project=` | per-stage options (compatible flag + reasons, fit, size, VRAM), selected models, resolved bindings, presets |
 | PUT | `/models/workflow` | `{model_map: {script_model, voice_model, keyframes_model, motion_model, caption_model}, scope: global\|project, project?, replace?, dry_run?}` → `422` with the reason when a model does not fit its stage; `"none"` disables motion / caption models |

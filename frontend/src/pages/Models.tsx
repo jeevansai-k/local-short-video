@@ -53,7 +53,7 @@ function FoldersCard() {
     >
       <FolderBrowser open={browse} onClose={() => setBrowse(false)} onPick={add} title="Choose a model folder" />
       <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (path.trim()) add(path.trim()); }}>
-        <input className="input min-w-[240px] flex-1 font-mono text-xs" placeholder="C:\ComfyUI\models   or   /home/me/.ollama/models" value={path} onChange={(e) => setPath(e.target.value)} />
+        <input className="input min-w-[240px] flex-1 font-mono text-xs" placeholder="C:\ComfyUI\models   or   /home/me/.ollama/models   or a model file path" value={path} onChange={(e) => setPath(e.target.value)} />
         <button className="btn" type="button" onClick={() => setBrowse(true)}><Search className="size-4" /> Browse…</button>
         <button className="btn btn-primary" disabled={!path.trim()}><FolderPlus className="size-4" /> Add</button>
       </form>

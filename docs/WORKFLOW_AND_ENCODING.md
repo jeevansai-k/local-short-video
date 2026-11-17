@@ -156,3 +156,16 @@ utilisation, temperature, RAM and CPU, worker state, free space on the models an
 generated stories, exports and temp cache, what is loaded in LM Studio / Ollama right now, and the active model per stage.
 **Clear Temp Cache** (`POST /api/system/cache/clear`) removes story `temp/` folders and `data/cache`, skipping stories with a running job;
 audio, images, clips, final videos and exports are never touched.
+
+## 10. Models in any folder
+
+A stage list is fed by the model registry, so a model is invisible until its folder is registered. On **Models → Workflow models**,
+**Where are your models?** takes the path of a model *file* or *folder* (e.g. `/mnt/data/models/kokoro-v1.0.onnx`), registers the
+folder and scans it read-only. Paths already saved in Settings (Kokoro model, Whisper folder) are registered automatically at
+start-up. Kokoro is recognised by `kokoro` in the file or folder name, or by the `voices-*.bin` file next to the `.onnx`
+(the voices file itself is still required to speak).
+
+ComfyUI only loads from its own `models/` sub-folders, so an image or video model stored elsewhere is listed with the reason and a
+**Link into ComfyUI** button (`POST /api/models/{id}/link-comfyui`): it creates a symbolic link in `unet/`, `checkpoints/`,
+`diffusion_models/`, `vae/`, `text_encoders/` or `loras/` (never copies or moves your file). It needs ComfyUI's models folder
+to be registered first. On Windows, symbolic links need Developer Mode; otherwise copy the file or use `extra_model_paths.yaml`.

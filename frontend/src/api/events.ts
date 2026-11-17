@@ -57,6 +57,7 @@ export function startEventStream(qc: QueryClient) {
       const s = JSON.parse((ev as MessageEvent).data) as ScanStatus;
       set({ scan: s });
       if (!s.running) {
+        qc.invalidateQueries({ queryKey: ["workflow"] });
         qc.invalidateQueries({ queryKey: ["models"] });
         qc.invalidateQueries({ queryKey: ["folders"] });
       }

@@ -193,6 +193,7 @@ export interface EnvInfo {
 export type ModelMapKey = "script_model" | "voice_model" | "keyframes_model" | "motion_model" | "caption_model";
 export type ModelMap = Record<ModelMapKey, string | null>;
 export interface WorkflowOption {
+  fixable?: "link_comfyui" | null;
   provider: string; loaded: boolean | null; risk: "safe" | "tight" | "high" | "unknown" | string; risk_label: string | null; live_server: boolean;
   id: string; name: string; family: string; format: string; quant: string; params: number | string | null;
   size_gb: number | null; vram_gb: number | null; fit: string; fit_label: string | null; path: string; live: boolean;
@@ -206,6 +207,7 @@ export interface WorkflowPreset { model_map: Partial<ModelMap>; stage_models: Re
 export interface Workflow {
   project: string | null; global_map: ModelMap; project_map: Partial<ModelMap>; effective_map: Partial<ModelMap>;
   stages: WorkflowStage[]; ollama_reachable: boolean; presets: Record<string, WorkflowPreset>;
+  folders: { id: number; path: string; label: string; model_count: number; exists: boolean }[]; comfyui_models_dir: string | null;
   resolved: { ok: boolean; bindings?: { key: string; stage: string; model_id: string; name: string; backend: string | null }[]; warnings?: string[]; error?: string; advice?: string[] };
   validation?: Record<string, { ok: boolean; errors: string[]; warnings: string[] }>;
 }

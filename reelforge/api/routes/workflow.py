@@ -60,7 +60,10 @@ def _option(key: str, rec: dict[str, Any]) -> dict[str, Any]:
     c = check_assignment(key, rec)
     comp = rec.get("compat") or {}
     live = bool(rec.get("live"))
-    return {"provider": rec.get("provider_label") or ("ComfyUI" if rec.get("comfy") else "Local files"),
+    needs_link = key in ("keyframes_model", "motion_model") and not rec.get("comfy") and rec.get("kind") in ("image", "video") \
+        and rec.get("format") in ("gguf", "safetensors")
+    return {"fixable": "link_comfyui" if needs_link else None,
+            "provider": rec.get("provider_label") or ("ComfyUI" if rec.get("comfy") else "Local files"),
             "loaded": rec.get("loaded"), "risk": rec.get("risk") or _RISK_FROM_FIT.get(comp.get("status", ""), "unknown"),
             "risk_label": rec.get("risk_label") or comp.get("label"), "live_server": live,"id": rec["id"], "name": rec.get("name"), "family": rec.get("family"), "format": rec.get("format"),
             "quant": rec.get("quant"), "params": rec.get("params") or rec.get("params_label"),
@@ -105,7 +108,10 @@ def build_workflow(state: AppState, project: str | None) -> dict[str, Any]:
     return {"project": cfg.slug if cfg else None, "global_map": app.model_map.model_dump(),
             "project_map": cfg.model_map if cfg else {}, "effective_map": effective, "stages": stages,
             "resolved": resolved, "ollama_reachable": reachable, "openai_reachable": openai_ok,
-            "hardware": disc["hardware"], "providers": disc["providers"], "presets": list_presets(state.db)}
+            "hardware": disc["hardware"], "providers": disc["providers"],
+            "folders": [{"id": f["id"], "path": f["path"], "label": f["label"], "model_count": f["model_count"],
+                         "exists": f["exists"]} for f in state.scanner.folders()],
+            "comfyui_models_dir": str(state.scanner.comfy_models_dir() or "") or None, "presets": list_presets(state.db)}
 
 
 @router.get("/models/workflow")

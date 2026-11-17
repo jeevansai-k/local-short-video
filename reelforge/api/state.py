@@ -56,6 +56,19 @@ class AppState:
             log.warning("Could not index the downloaded model: %s", exc)
             self.hub.publish({"type": "download_index_failed", "id": row.get("id"), "error": str(exc)})
 
+    async def _register_configured_paths(self) -> None:
+        """Models whose path is saved in Settings are always visible: register their folder if nothing covers it."""
+        app = self.settings()
+        sm = app.stage_models
+        paths = [sm.tts.model_path, sm.tts.voices_path, sm.align.model_path]
+        try:
+            added = await asyncio.to_thread(self.scanner.ensure_registered, paths)
+            if added:
+                log.info("Registered model folder(s) from your saved settings: %s", ", ".join(added))
+                await asyncio.to_thread(self.scanner.scan, None, app.vram_reserve_gb)
+        except Exception as exc:
+            log.info("Could not register configured model paths: %s", exc)
+
     async def _sanitize_models(self) -> None:
         """Startup config sanitizer: never keep a text-model name the local server does not offer."""
         from ..models.sanitizer import sanitize
@@ -82,6 +95,7 @@ class AppState:
         self.queue.prune_events(7)
         self.downloads.recover()
         await self._sanitize_models()
+        await self._register_configured_paths()
         try:
             self.scanner.add_folder(str(self.env.models_path), "ReelForge models folder", builtin=True)
         except Exception as exc:  # pragma: no cover

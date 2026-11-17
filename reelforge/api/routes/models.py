@@ -149,6 +149,12 @@ def update_stage(stage: Literal["llm", "tts", "image", "video", "align"], body: 
     return stages(body.project, state)
 
 
+@router.post("/models/{model_id}/link-comfyui")
+def link_comfyui(model_id: str, state: AppState = Depends(get_state)) -> dict[str, Any]:
+    """Symlink a model that is outside ComfyUI's folders into the right ComfyUI ``models/`` sub-folder."""
+    return state.scanner.link_into_comfyui(model_id)
+
+
 @router.post("/models/{model_id}/use")
 def use_model(model_id: str, body: dict[str, Any] = Body(default={}), state: AppState = Depends(get_state)) -> dict[str, Any]:
     """"Use" button: bind a detected model to the stage it fits (the global per-stage model map). VAE and

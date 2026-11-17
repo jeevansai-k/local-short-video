@@ -175,8 +175,9 @@ def detect_onnx(path: Path, budget: dict[str, Any], siblings: set[str]) -> dict[
             return _record(path, name=path.stem, kind="tts", family="piper", fmt="onnx", size=size, budget=budget,
                            cpu_ok=True, usable_with=["piper"], details={"language": lang,
                            "sample_rate": (data.get("audio") or {}).get("sample_rate")})
-    if "kokoro" in path.name.lower():
-        voices = sorted(s for s in siblings if s.lower().startswith("voices") and s.lower().endswith((".bin", ".npz")))
+    voices = sorted(s for s in siblings if s.lower().startswith("voices") and s.lower().endswith((".bin", ".npz")))
+    if "kokoro" in path.name.lower() or "kokoro" in path.parent.name.lower() or voices:
+        # recognised by file name, by its folder name, or by the voices file that kokoro-onnx ships next to it
         rec = _record(path, name=path.stem, kind="tts", family="kokoro", fmt="onnx", size=size, budget=budget,
                       cpu_ok=True, usable_with=["kokoro_onnx"],
                       details={"voices_file": str(path.with_name(voices[0])) if voices else None})

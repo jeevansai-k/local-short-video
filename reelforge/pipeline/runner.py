@@ -240,6 +240,8 @@ class PipelineRunner:
         ctx.factory.app = app
         ctx.factory.sm = resolved.sm
         ctx.runtime.app = app
+        # a model switched mid-run (e.g. a GGUF imported into Ollama) must still be unloaded before the next heavy stage
+        ctx.runtime.engines_in_use |= engines_in_use(app, resolved.sm)
         after = getattr(resolved.sm, cfg_name).model_dump()
         if before != after:
             ctx.log(f"Saved {cfg_name} settings changed since this run started; using the new ones.", "info")

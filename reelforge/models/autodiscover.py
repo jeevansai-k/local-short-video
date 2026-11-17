@@ -59,7 +59,9 @@ def comfyui_models_dir(app: AppSettings) -> Path | None:
         cands += [cwd / "models", cwd / "ComfyUI" / "models"]
     cmd = comfy_command(app)
     if cmd:
-        cands.append(Path(cmd[1]) / "models")
+        argv, cwd = cmd
+        cands.append(Path(cwd) / "models")
+        cands += [Path(a).expanduser().parent / "models" for a in argv if a.endswith("main.py") and Path(a).is_absolute()]
     home = Path.home()
     cands += [home / "AI" / "ComfyUI_windows_portable" / "ComfyUI" / "models", Path("C:/ComfyUI_windows_portable/ComfyUI/models")]
     for c in cands:

@@ -208,7 +208,12 @@ def use_text_as_script(project: str, story: str, body: UseTextBody = Body(defaul
         current["idea"] = body.text
     if not (current.get("idea") or "").strip():
         raise ValidationFailed("There is no text to use as the script. Paste your script first.")
-    brief = Brief.model_validate(current)
+    try:
+        brief = Brief.model_validate(current)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        raise ValidationFailed(f"{'.'.join(str(x) for x in first['loc'])}: {first['msg']}",
+                               details={"errors": exc.errors(include_url=False)})
     if body.run:
         _needs_confirmation(state, project, story, body.confirm_heavy, "voiceover")
     store.write_brief(story, brief)
@@ -217,7 +222,7 @@ def use_text_as_script(project: str, story: str, body: UseTextBody = Body(defaul
     if body.run:
         job = state.queue.active_for_story(project, story)
         if job and job["status"] in ("awaiting_approval", "paused", "blocked", "interrupted"):
-            state.queue.requeue(job["id"], plan_update={"from_stage": "voiceover", "regenerate_script": False},
+            state.queue.requeue(job["id"], plan_update={"from_stage": "voiceover", "until_stage": None, "regenerate_script": False},
                                 message="Using your text as the script - starting at the voiceover")
         else:
             job = state.queue.enqueue(project, story, "pipeline", {"from_stage": "voiceover"})

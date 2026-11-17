@@ -114,3 +114,31 @@ def test_existing_story_can_use_its_text_as_the_script(client) -> None:
     assert d["state"]["stages"]["script"]["message"] == "Skipped (User Script Provided)"
     assert d["state"]["stages"]["script_review"]["status"] == "skipped"
     assert d["script"]["scenes"][0]["narration"] == "The first sentence sets the hook."
+
+
+def test_gguf_name_matching_does_not_confuse_model_sizes() -> None:
+    from reelforge.models.gguf_llm import match_lmstudio
+
+    rec = {"path": "/m/Qwen3-4B-Q4_K_M.gguf", "name": "Qwen3-4B"}
+    assert match_lmstudio(rec, [{"model": "qwen/qwen3-4b"}, {"model": "qwen3.5-4b"}]) == "qwen/qwen3-4b"
+    assert match_lmstudio(rec, [{"model": "qwen3.5-4b"}, {"model": "qwen3-30b-a3b"}]) is None
+    assert match_lmstudio({"path": "/m/Qwen3.5-4B-UD-Q4_K_XL.gguf", "name": ""}, [{"model": "unsloth/qwen3.5-4b"}]) \
+        == "unsloth/qwen3.5-4b"
+
+
+def test_saving_links_even_while_a_scan_runs_and_replaces_dangling_links(client, home) -> None:
+    import threading
+
+    client.put("/api/settings", json={"comfyui": {"cwd": str(home["comfy"])}})
+    client.post("/api/models/auto-discover", json={})
+    idle(client.rf.scanner)
+    client.rf.scanner.scan()
+    unet = home["comfy"] / "models" / "unet" / "flux1-schnell-Q4_K_S.gguf"
+    unet.symlink_to(home["comfy"] / "gone.gguf")                      # dangling link from an old install
+    flux = next(o for o in client.get("/api/models/workflow").json()["stages"][2]["options"] if "flux1" in o["path"])
+    hold = client.rf.scanner._lock
+    hold.acquire()                                                       # a scan is "running"
+    threading.Timer(0.5, hold.release).start()
+    out = client.put("/api/models/workflow", json={"model_map": {"keyframes_model": flux["id"]}})
+    assert out.status_code == 200, out.text
+    assert unet.resolve() == (home["flat"] / unet.name).resolve()

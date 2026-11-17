@@ -57,7 +57,14 @@ export function BriefForm({ value, onChange, project, showIdea = true }: { value
         <div className="space-y-3">
           <Tabs
             value={(b.input_mode ?? "idea") as "idea" | "topic" | "full_script"}
-            onChange={(v) => set("input_mode", v)}
+            onChange={(v) => {
+              // choosing Idea / Topic yourself is final: never switch back to the fast track behind your back
+              if (v !== "full_script") {
+                setDismissed(true);
+                setAuto(false);
+              }
+              set("input_mode", v);
+            }}
             items={[
               { id: "idea", label: "Story idea" },
               { id: "topic", label: "Topic / facts" },

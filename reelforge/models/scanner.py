@@ -126,6 +126,17 @@ class ModelScanner:
         return out
 
     # ---------------------------------------------------------------- scan
+    def scan_when_idle(self, folder_ids: list[int] | None = None, timeout: float = 600.0) -> dict[str, Any]:
+        """Like scan(), but waits for a scan that is already running (e.g. the start-up scan) instead of failing."""
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                return self.scan(folder_ids)
+            except ValidationFailed as exc:
+                if "already running" not in exc.message or time.monotonic() > deadline:
+                    raise
+                time.sleep(0.2)
+
     def scan(self, folder_ids: list[int] | None = None, reserve_gb: float = 0.8) -> dict[str, Any]:
         if not self._lock.acquire(blocking=False):
             raise ValidationFailed("A scan is already running.")
@@ -214,6 +225,8 @@ class ModelScanner:
         src = Path(rec["path"])
         dst = root / sub / src.name
         dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.is_symlink() and not dst.exists():  # dangling link left by a moved / deleted file: replace it
+            dst.unlink()
         if dst.is_symlink() or dst.exists():
             if dst.resolve() != src.resolve():
                 raise ValidationFailed(f"{dst} already exists and is a different file. Rename one of them.")
@@ -241,7 +254,7 @@ class ModelScanner:
                 have.add(r.get("family"))
         linked = [self._link_file(r, root) for r in todo]
         folder = self.covering_folder(root) or self.add_folder(str(root), "ComfyUI models")
-        self.scan([folder["id"]])
+        self.scan_when_idle([folder["id"]])
         from .detectors import model_id as _mid
 
         return {"model_id": _mid(linked[0]), "linked": [str(p) for p in linked], "comfy_models": str(root)}

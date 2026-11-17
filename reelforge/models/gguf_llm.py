@@ -44,8 +44,10 @@ def match_lmstudio(rec: dict[str, Any], lm_models: list[dict[str, Any]]) -> str 
         tail = mid.split("/")[-1].split("@")[0]
         if _norm(tail) in keys or _norm(mid) in keys:
             return mid
-    partial = [mid for mid in ids if any(len(k) >= 5 and (k in _norm(mid) or _norm(mid.split("/")[-1].split("@")[0]) in k)
-                                         for k in keys)]
+    def close(mid: str, k: str) -> bool:
+        tail = _norm(mid.split("/")[-1].split("@")[0])
+        return len(k) >= 5 and len(tail) >= 5 and (k in tail or tail in k)
+    partial = [mid for mid in ids if any(close(mid, k) for k in keys)]
     return partial[0] if len(partial) == 1 else None
 
 

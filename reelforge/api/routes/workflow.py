@@ -56,12 +56,17 @@ def _live_records(state: AppState) -> tuple[dict[str, Any], list[dict[str, Any]]
 _RISK_FROM_FIT = {"ok": "safe", "offload": "tight", "too_large": "high"}
 
 
-def _option(key: str, rec: dict[str, Any]) -> dict[str, Any]:
+def _option(key: str, rec: dict[str, Any], comfy_dir: str | None = None) -> dict[str, Any]:
     c = check_assignment(key, rec)
     comp = rec.get("compat") or {}
     live = bool(rec.get("live"))
     needs_link = key in ("keyframes_model", "motion_model") and not rec.get("comfy") and rec.get("kind") in ("image", "video") \
         and rec.get("format") in ("gguf", "safetensors")
+    if needs_link and comfy_dir and c.errors and "ComfyUI models/ sub-folder" in c.errors[0]:
+        # selectable: it is linked into ComfyUI (with its VAE / text encoders) automatically when saved
+        c.errors.pop(0)
+        c.warnings.insert(0, f"Stored outside ComfyUI: when you save, it is linked into {comfy_dir} automatically "
+                             "(with the VAE / text encoders it needs). Nothing is copied or moved.")
     return {"fixable": "link_comfyui" if needs_link else None,
             "provider": rec.get("provider_label") or ("ComfyUI" if rec.get("comfy") else "Local files"),
             "loaded": rec.get("loaded"), "risk": rec.get("risk") or _RISK_FROM_FIT.get(comp.get("status", ""), "unknown"),
@@ -72,8 +77,44 @@ def _option(key: str, rec: dict[str, Any]) -> dict[str, Any]:
             "compatible": c.ok, "errors": c.errors, "warnings": c.warnings}
 
 
+def _comfy_dir(state: AppState) -> str | None:
+    from ...models.autodiscover import comfyui_models_dir
+
+    d = state.scanner.comfy_models_dir() or comfyui_models_dir(state.settings())
+    return str(d) if d else None
+
+
+def _auto_link(state: AppState, mapping: dict[str, str | None]) -> tuple[dict[str, str | None], list[str]]:
+    """Keyframes / motion models stored outside ComfyUI are linked into it (with companions) before saving."""
+    from pathlib import Path
+
+    notes: list[str] = []
+    out = dict(mapping)
+    for key in ("keyframes_model", "motion_model"):
+        mid = out.get(key)
+        if not mid or mid == NONE or mid.startswith(("openai:", "ollama:")):
+            continue
+        try:
+            rec = state.scanner.get(mid)
+        except Exception:
+            continue
+        if rec.get("comfy") or rec.get("kind") not in ("image", "video") or rec.get("format") not in ("gguf", "safetensors"):
+            continue
+        root = _comfy_dir(state)
+        if root is None:
+            raise ValidationFailed(
+                f"'{rec.get('name')}' is stored outside ComfyUI, and ComfyUI's models folder was not found.",
+                advice=["Install ComfyUI (Getting Started, step 9) or add its models folder in 'Where are your models?'.",
+                        "Then save again: the model is linked into ComfyUI automatically."])
+        res = state.scanner.link_with_companions(mid, Path(root))
+        out[key] = res["model_id"]
+        notes.append(f"Linked into ComfyUI: {', '.join(Path(x).name for x in res['linked'])}")
+    return out, notes
+
+
 def build_workflow(state: AppState, project: str | None) -> dict[str, Any]:
     app = state.settings()
+    comfy_dir = _comfy_dir(state)
     cfg = _project_cfg(state, project)
     records = state.scanner.list()
     disc, live = _live_records(state)
@@ -87,7 +128,7 @@ def build_workflow(state: AppState, project: str | None) -> dict[str, Any]:
     stages = []
     for key, spec in STAGES.items():
         kinds = set(spec.kinds)
-        options = [_option(key, r) for r in records if r.get("kind") in kinds]
+        options = [_option(key, r, comfy_dir) for r in records if r.get("kind") in kinds]
         options.sort(key=lambda o: (not o["compatible"], str(o["name"]).lower()))
         sel = effective.get(key)
         source = ("project" if cfg and cfg.model_map.get(key) else "global") if sel else None
@@ -111,7 +152,7 @@ def build_workflow(state: AppState, project: str | None) -> dict[str, Any]:
             "hardware": disc["hardware"], "providers": disc["providers"],
             "folders": [{"id": f["id"], "path": f["path"], "label": f["label"], "model_count": f["model_count"],
                          "exists": f["exists"]} for f in state.scanner.folders()],
-            "comfyui_models_dir": str(state.scanner.comfy_models_dir() or "") or None, "presets": list_presets(state.db)}
+            "comfyui_models_dir": comfy_dir, "presets": list_presets(state.db)}
 
 
 @router.get("/models/workflow")
@@ -152,6 +193,9 @@ def _validate_map(state: AppState, mapping: dict[str, str | None]) -> dict[str, 
 
 @router.put("/models/workflow")
 def put_workflow(body: MapBody, state: AppState = Depends(get_state)) -> dict[str, Any]:
+    link_notes: list[str] = []
+    if not body.dry_run:
+        body.model_map, link_notes = _auto_link(state, body.model_map)
     report = _validate_map(state, body.model_map)
     failed = {k: v for k, v in report.items() if not v["ok"]}
     if failed:
@@ -180,6 +224,7 @@ def put_workflow(body: MapBody, state: AppState = Depends(get_state)) -> dict[st
         save_app_settings(state.db, app)
     out = build_workflow(state, body.project)
     out["validation"] = report
+    out["linked"] = link_notes
     return out
 
 

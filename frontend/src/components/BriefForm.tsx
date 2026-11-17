@@ -33,12 +33,13 @@ export function BriefForm({ value, onChange, project, showIdea = true }: { value
   const [dismissed, setDismissed] = useState(false);
   const [auto, setAuto] = useState(false);
   useEffect(() => {
-    // explicit [Scene] markers / timestamps are unambiguous: switch to the fast track by itself (with an Undo)
-    if (showIdea && mode !== "full_script" && signal.strong && !dismissed) {
+    // a pasted script (markers, timestamps, several paragraphs or 90+ words) switches to the fast track by itself;
+    // the notice offers an Undo for a long idea that is not a finished script
+    if (showIdea && mode !== "full_script" && signal.likely && !dismissed) {
       onChange({ input_mode: "full_script" } as Partial<Brief>);
       setAuto(true);
     }
-  }, [signal.strong, mode, dismissed, showIdea]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [signal.likely, mode, dismissed, showIdea]); // eslint-disable-line react-hooks/exhaustive-deps
   const nested = (k: "voice" | "captions" | "music", patch: Record<string, any>) => onChange({ [k]: { ...(b[k] as any), ...patch } } as Partial<Brief>);
   const presets = info.data?.presets ?? [];
   const langs = info.data?.languages ?? { en: "English" };
@@ -65,7 +66,7 @@ export function BriefForm({ value, onChange, project, showIdea = true }: { value
           />
           {auto && mode === "full_script" && (
             <Notice tone="info" title="Full script detected">
-              {signal.reason} — your text will be used as written. <button className="underline" onClick={() => { setDismissed(true); setAuto(false); set("input_mode", "idea"); }}>Undo: treat it as an idea</button>
+              {signal.reason} — your text will be used as written: the AI script writer and the script approval are skipped and production starts at the voiceover. <button className="underline" onClick={() => { setDismissed(true); setAuto(false); set("input_mode", "idea"); }}>Undo: treat it as an idea</button>
             </Notice>
           )}
           {!auto && mode !== "full_script" && signal.likely && !dismissed && (

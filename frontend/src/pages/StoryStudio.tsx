@@ -349,6 +349,14 @@ export default function StoryStudio() {
       (confirm) => api(`/projects/${project}/stories/${story}/generate-script`, { body: { confirm_heavy: confirm, overwrite } }),
       () => qc.invalidateQueries({ queryKey: ["story", project, story] }),
     );
+  const applyTextAsScript = () =>
+    heavy.run(
+      (confirm) => api(`/projects/${project}/stories/${story}/use-text-as-script`, { body: { run: true, confirm_heavy: confirm } }),
+      () => {
+        qc.invalidateQueries();
+        navigate(`/pipeline/${project}/${story}`);
+      },
+    );
   const saveBrief = async () => {
     try {
       await api(`/projects/${project}/stories/${story}/brief`, { method: "PUT", body: brief });
@@ -395,6 +403,19 @@ export default function StoryStudio() {
             >
               Save as template
             </button>
+            {d.brief.input_mode !== "full_script" && (d.brief.idea ?? "").trim() && (
+              <button
+                className="btn btn-sm"
+                disabled={busy}
+                title="Skip the AI script writer and the script approval: your text is used word for word and production starts at the voiceover."
+                onClick={() => {
+                  if (d.script && !window.confirm("Replace the current script with your brief text, used word for word?")) return;
+                  applyTextAsScript();
+                }}
+              >
+                Use my text as the script (skip AI)
+              </button>
+            )}
             <button className="btn btn-sm" onClick={() => setBriefOpen(!briefOpen)}>{briefOpen ? "Hide" : "Edit brief"}</button>
           </>
         }

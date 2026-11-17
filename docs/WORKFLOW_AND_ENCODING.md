@@ -116,8 +116,10 @@ queued job. ReelForge never sends a name the local server does not offer:
 
 ## 6. Full-script fast track
 
-Choose **I already have a full script** (or paste a script with `[Scene]` markers / timestamps - the form switches by itself and
-offers *Undo*). Your words are never rewritten and no model is called for the script:
+Choose **I already have a full script**, or just paste your script into **New story**: scene markers, timestamps, three or more
+paragraphs or 90+ words switch the form to the fast track by itself (with an *Undo* for a long idea that is not a script).
+For a story created as an idea, **Use my text as the script (skip AI)** on the story page does the same afterwards
+(`POST …/stories/{id}/use-text-as-script`). Your words are never rewritten and no model is called for the script:
 
 1. the text is split locally: `[Scene 2]` markers, then line-start timestamps (they also set each scene's duration hint), then
    blank-line paragraphs (tiny ones merged, long ones split at sentence ends, at most 24 scenes), else balanced sentence groups;
@@ -165,8 +167,15 @@ folder and scans it read-only. Paths already saved in Settings (Kokoro model, Wh
 start-up. Kokoro is recognised by `kokoro` in the file or folder name, or by the `voices-*.bin` file next to the `.onnx`
 (the voices file itself is still required to speak).
 
-ComfyUI only loads from its own `models/` sub-folders, so an image or video model stored elsewhere is listed with the reason and a
-**Link into ComfyUI** button (`POST /api/models/{id}/link-comfyui`): it creates a symbolic link in `unet/`, `checkpoints/`,
+**Automatic discovery.** At start-up, and with **Find my models automatically** / **Refresh Models**
+(`POST /api/models/auto-discover`), ReelForge registers LM Studio's downloads folder (read from LM Studio's own `settings.json`,
+e.g. `/mnt/windows/AI-source/LMmodels`, so a sub-folder such as `reelsmodels/` is covered) and ComfyUI's `models/` folder (from
+Settings → Managed ComfyUI or a standard install). A scan never stops at one odd file: the file is skipped with a note.
+
+**Models outside ComfyUI are linked when you save.** An image or video model stored outside ComfyUI is selectable; when the workflow
+is saved it is symlinked into the right ComfyUI sub-folder together with the companions its workflow needs (FLUX: `ae` VAE, CLIP-L,
+T5-XXL; Wan 2.2: `wan2.2_vae`, UMT5), and the save message lists what was linked. If ComfyUI's models folder is unknown, the
+manual **Link into ComfyUI** button is shown instead (`POST /api/models/{id}/link-comfyui`): it creates a symbolic link in `unet/`, `checkpoints/`,
 `diffusion_models/`, `vae/`, `text_encoders/` or `loras/` (never copies or moves your file). It needs ComfyUI's models folder
 to be registered first. On Windows, symbolic links need Developer Mode; otherwise copy the file or use `extra_model_paths.yaml`.
 
@@ -185,3 +194,17 @@ and the preflight look at **both** servers and use the best lightweight installe
 largest one rated safe for your VRAM - never one that would not fit. The choice is for that run only (nothing is saved), shows as
 `auto` in the `models.plan` event and as a warning in the log. An explicit choice is never overridden. If neither server has a usable
 model the stage stops with a message naming both and how to fix it.
+
+## 12. GGUF files as the Script writer
+
+A `.gguf` LLM file found in a model folder can be chosen for **Script writer (LLM)**. When the script is actually written:
+
+1. if LM Studio serves that file (matched by file name with or without the quant suffix, or the GGUF's own name), LM Studio's model id
+   is used;
+2. else, if Ollama already has it as `rf-<file name>`, that tag is used;
+3. else, if Ollama is running, the file is imported **once** (`POST /api/blobs/sha256:…` + `POST /api/create`; Ollama keeps its own
+   copy, your file is only read) and used from there;
+4. else the stage stops and says to start LM Studio or Ollama.
+
+Preflight and the start of a run only *plan* this (nothing is copied); the import happens at the Script stage, and never for a pasted
+full script or an already-approved script.

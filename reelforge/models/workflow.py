@@ -101,9 +101,9 @@ def check_assignment(key: str, rec: dict[str, Any]) -> Compat:
     role = (rec.get("details") or {}).get("role")
     if key == "script_model":
         if fmt == "gguf":
-            c.errors.append(f"'{name}' is a GGUF file on disk. ReelForge cannot tell which model your LM Studio / "
-                            "llama.cpp server loads from it. Start the server with it and choose it from the server's "
-                            "model list instead (listed as 'LM Studio / server' in this drop-down).")
+            c.warnings.append(f"'{name}' is a GGUF file: when the script is written, ReelForge uses it through LM Studio "
+                              "if LM Studio serves this file, otherwise it imports it into Ollama once (Ollama keeps "
+                              "its own copy). One of the two must be running.")
         elif fmt not in ("ollama", "openai_compat"):
             c.errors.append(f"'{name}' is a {fmt} checkpoint. ReelForge runs script models through Ollama or an "
                             "OpenAI-compatible server (llama.cpp / LM Studio); import it there first.")
@@ -188,6 +188,8 @@ def apply_assignment(sm: StageModels, key: str, model_id: str, rec: dict[str, An
     if key == "script_model":
         if fmt == "ollama":
             sm.llm.backend, sm.llm.model = "ollama", rec["name"]
+        elif fmt == "gguf":  # placeholder; resolve_stage_models swaps in the LM Studio id / Ollama tag
+            sm.llm.backend, sm.llm.model = "openai_compat", rec["name"]
         else:  # openai_compat: always an explicit server model id, never "whatever is first"
             sm.llm.backend, sm.llm.model = "openai_compat", rec["name"]
     elif key == "voice_model":
@@ -270,8 +272,27 @@ def _auto_script_model(res: Resolved, app: AppSettings, env: Any) -> None:
                         f"{pick['label']}) is used for this run. Pick one in Models → Workflow models to keep your own choice.")
 
 
+def _bind_gguf_script(res: Resolved, rec: dict[str, Any], app: AppSettings, env: Any, import_gguf: bool,
+                      on_progress: Any) -> None:
+    """A GGUF file is the script model: find who serves it (LM Studio, Ollama) or import it into Ollama."""
+    from .gguf_llm import resolve_gguf
+
+    try:
+        backend, model, note, pending = resolve_gguf(rec, app, env, allow_import=import_gguf, on_progress=on_progress)
+    except ModelNotConfigured as exc:
+        if import_gguf:  # the script is being written now: this is fatal
+            raise
+        res.warnings.append(f"Script writer: {exc.message} " + " ".join(exc.advice[:2]))
+        return
+    res.sm.llm.backend, res.sm.llm.model = backend, model
+    res.warnings.append(f"Script writer: {note}")
+    if res.bindings and res.bindings[-1]["key"] == "script_model":
+        res.bindings[-1].update(backend=backend, served_as=model, import_pending=pending)
+
+
 def resolve_stage_models(app: AppSettings, project: ProjectConfig | None, db: Database,
-                         plan_map: dict[str, Any] | None = None, *, env: Any = None, auto_llm: bool = False) -> Resolved:
+                         plan_map: dict[str, Any] | None = None, *, env: Any = None, auto_llm: bool = False,
+                         import_gguf: bool = False, on_progress: Any = None) -> Resolved:
     """Stage parameters + the model map applied on top. Raises ModelNotConfigured with advice when a bound
     model is gone or does not fit its stage. With ``auto_llm`` (job runs and preflight) an unassigned script model
     is filled in from whatever LM Studio / Ollama offers."""
@@ -310,6 +331,8 @@ def resolve_stage_models(app: AppSettings, project: ProjectConfig | None, db: Da
             "key": key, "stage": spec.stage, "model_id": mid, "name": rec.get("name"), "family": rec.get("family"),
             "format": rec.get("format"), "quant": rec.get("quant"), "path": rec.get("path"),
             "backend": getattr(getattr(sm, spec.cfg), "backend", None)})
+        if key == "script_model" and rec.get("format") == "gguf" and env is not None and auto_llm:
+            _bind_gguf_script(res, rec, app, env, import_gguf, on_progress)
     if auto_llm and env is not None and "script_model" not in mapping:
         _auto_script_model(res, app, env)
     return res

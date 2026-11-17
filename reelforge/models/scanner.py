@@ -205,6 +205,47 @@ class ModelScanner:
             return "unet" if fmt == "gguf" else "diffusion_models"
         return None
 
+    COMPANIONS = {"flux": {"flux_vae", "t5xxl", "clip_l"}, "wan22_5b": {"wan22_vae", "umt5"}}
+
+    def _link_file(self, rec: dict[str, Any], root: Path) -> Path:
+        sub = self.comfy_subfolder(rec)
+        if sub is None:
+            raise ValidationFailed(f"'{rec.get('name')}' is not a ComfyUI model file.")
+        src = Path(rec["path"])
+        dst = root / sub / src.name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.is_symlink() or dst.exists():
+            if dst.resolve() != src.resolve():
+                raise ValidationFailed(f"{dst} already exists and is a different file. Rename one of them.")
+            return dst
+        try:
+            dst.symlink_to(src)
+        except OSError as exc:
+            raise ValidationFailed(
+                f"Could not create a link in {dst.parent}: {exc.strerror or exc}.",
+                advice=["On Windows, enable Developer Mode (allows symbolic links) or copy the file there yourself.",
+                        "Or add the model's folder to ComfyUI's extra_model_paths.yaml."]) from exc
+        return dst
+
+    def link_with_companions(self, model_id: str, root: Path) -> dict[str, Any]:
+        """Link a FLUX / SDXL / Wan model AND the VAE / text encoders it needs into ComfyUI's ``models`` folder,
+        then re-index that folder once. Returns the id of the linked main model and what was linked."""
+        rec = self.get(model_id)
+        fam = rec.get("family", "")
+        todo = [rec]
+        need = self.COMPANIONS.get(fam, set())
+        have = {r.get("family") for r in self.list() if r.get("comfy") and r.get("family") in need}
+        for r in self.list():
+            if r.get("family") in need - have and not r.get("comfy") and r.get("kind") in ("vae", "text_encoder"):
+                todo.append(r)
+                have.add(r.get("family"))
+        linked = [self._link_file(r, root) for r in todo]
+        folder = self.covering_folder(root) or self.add_folder(str(root), "ComfyUI models")
+        self.scan([folder["id"]])
+        from .detectors import model_id as _mid
+
+        return {"model_id": _mid(linked[0]), "linked": [str(p) for p in linked], "comfy_models": str(root)}
+
     def link_into_comfyui(self, model_id: str) -> dict[str, Any]:
         """Make a model that lives elsewhere visible to ComfyUI with a symbolic link (no copy, no move)."""
         rec = self.get(model_id)
@@ -357,6 +398,10 @@ class ModelScanner:
                 except OSError as exc:
                     st.errors.append(f"Cannot read {p.name}: {exc}")
                     continue
+                except Exception as exc:  # unexpected header layout: skip THIS file, keep scanning the folder
+                    log.warning("Could not identify %s: %s", p, exc)
+                    st.errors.append(f"Could not identify {p.name} ({type(exc).__name__}); other files were still scanned.")
+                    continue
                 if rec:
                     out.append(rec)
         return out
@@ -370,6 +415,8 @@ class ModelScanner:
         if ext == ".onnx":
             return detect_onnx(p, budget, names)
         if ext in PICKLE_EXT:
+            if p.name.lower().startswith("voices"):
+                return None  # Kokoro voice pack: a companion of the .onnx model, not a model itself
             if p.stat().st_size < 1_000_000:
                 return None  # small .bin/.pt files are rarely models (optimizer states, voices...)
             return detect_pickle(p, budget)

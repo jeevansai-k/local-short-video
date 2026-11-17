@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -83,7 +85,7 @@ def test_incompatible_assignments_are_rejected(client) -> None:
     assert client.get("/api/models/workflow").json()["global_map"]["voice_model"] is None
 
 
-def test_lm_studio_model_is_selected_explicitly_and_gguf_file_is_refused(client, monkeypatch) -> None:
+def test_lm_studio_model_is_selected_explicitly_and_gguf_file_is_selectable(client, monkeypatch) -> None:
     from tests.support.fake_servers import FakeLLMServers
 
     fake = FakeLLMServers()
@@ -97,14 +99,64 @@ def test_lm_studio_model_is_selected_explicitly_and_gguf_file_is_refused(client,
     server = {o["name"]: o for o in stage["options"] if o["format"] == "openai_compat"}
     assert set(server) == {"qwen-27b", "unsloth/qwen3.5-4b"} and server["unsloth/qwen3.5-4b"]["compatible"]
     gguf = next(o for o in stage["options"] if o["format"] == "gguf")        # the file on disk
-    assert not gguf["compatible"] and "server's" in gguf["errors"][0]
-    r = client.put("/api/models/workflow", json={"model_map": {"script_model": gguf["id"]}})
-    assert r.status_code == 422
+    assert gguf["compatible"] and any("LM Studio" in w for w in gguf["warnings"])
     r = client.put("/api/models/workflow", json={"model_map": {"script_model": "openai:unsloth/qwen3.5-4b"}})
     assert r.status_code == 200, r.text
     sm = resolve_stage_models(client.rf.settings(), None, client.rf.db).sm
     assert sm.llm.backend == "openai_compat" and sm.llm.model == "unsloth/qwen3.5-4b"   # never ""
     fake.stop()
+
+
+def _gguf_llm(client, stem: str) -> dict:
+    return next(m for m in client.rf.scanner.list("llm") if m["format"] == "gguf" and stem in m["path"])
+
+
+def test_gguf_script_model_runs_through_lm_studio_when_it_serves_the_file(client, env) -> None:
+    from tests.support.fake_servers import FakeLLMServers
+
+    fake = FakeLLMServers()
+    fake.add_lm("qwen2.5-7b-instruct")                    # LM Studio id of qwen2.5-7b-instruct-Q4_K_M.gguf
+    client.put("/api/settings", json={"openai_compat_url": fake.lmstudio_url, "ollama_url": "http://127.0.0.1:9"})
+    rec = _gguf_llm(client, "qwen2.5-7b")
+    assert client.put("/api/models/workflow", json={"model_map": {"script_model": rec["id"]}}).status_code == 200
+    res = resolve_stage_models(client.rf.settings(), None, client.rf.db, env=env, auto_llm=True)
+    assert (res.sm.llm.backend, res.sm.llm.model) == ("openai_compat", "qwen2.5-7b-instruct")
+    assert any("served by LM Studio" in w for w in res.warnings)
+    fake.stop()
+
+
+def test_gguf_script_model_is_imported_into_ollama_once(client, env) -> None:
+    from reelforge.models.gguf_llm import ollama_tag
+    from tests.support.fake_servers import FakeLLMServers
+
+    fake = FakeLLMServers()                                   # LM Studio offers nothing that matches
+    client.put("/api/settings", json={"openai_compat_url": fake.lmstudio_url, "ollama_url": fake.ollama_url})
+    rec = _gguf_llm(client, "qwen2.5-7b")
+    client.put("/api/models/workflow", json={"model_map": {"script_model": rec["id"]}})
+    before = Path(rec["path"]).read_bytes()
+    # preflight / run start: nothing is copied yet, the plan says it will be
+    res = resolve_stage_models(client.rf.settings(), None, client.rf.db, env=env, auto_llm=True)
+    assert res.sm.llm.backend == "ollama" and res.bindings[0]["import_pending"] and not fake.blobs
+    # the script stage: imported once, then reused
+    res = resolve_stage_models(client.rf.settings(), None, client.rf.db, env=env, auto_llm=True, import_gguf=True)
+    tag = ollama_tag(rec["path"])
+    assert (res.sm.llm.backend, res.sm.llm.model) == ("ollama", tag)
+    assert len(fake.created) == 1 and fake.created[0]["files"] == {Path(rec["path"]).name: next(iter(fake.blobs))}
+    assert list(fake.blobs.values()) == [len(before)] and Path(rec["path"]).read_bytes() == before  # read-only
+    res = resolve_stage_models(client.rf.settings(), None, client.rf.db, env=env, auto_llm=True, import_gguf=True)
+    assert len(fake.created) == 1 and "imported earlier" in " ".join(res.warnings)
+    fake.stop()
+
+
+def test_gguf_script_model_without_any_server_explains_what_to_start(client, env) -> None:
+    client.put("/api/settings", json={"openai_compat_url": "http://127.0.0.1:9/v1", "ollama_url": "http://127.0.0.1:9"})
+    rec = _gguf_llm(client, "qwen2.5-7b")
+    client.put("/api/models/workflow", json={"model_map": {"script_model": rec["id"]}})
+    res = resolve_stage_models(client.rf.settings(), None, client.rf.db, env=env, auto_llm=True)  # not fatal yet
+    assert any("needs LM Studio or Ollama" in w for w in res.warnings)
+    with pytest.raises(ModelNotConfigured) as exc:
+        resolve_stage_models(client.rf.settings(), None, client.rf.db, env=env, auto_llm=True, import_gguf=True)
+    assert exc.value.code == "gguf_unavailable"
 
 
 def test_save_load_and_resolve_all_five_stages(client) -> None:

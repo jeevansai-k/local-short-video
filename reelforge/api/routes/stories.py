@@ -188,6 +188,42 @@ def put_brief(project: str, story: str, body: dict[str, Any] = Body(...),
     return story_detail(state, project, story)
 
 
+class UseTextBody(BaseModel):
+    text: str | None = None  # default: the story's current idea / topic text
+    run: bool = True
+    confirm_heavy: bool = False
+
+
+@router.post("/projects/{project}/stories/{story}/use-text-as-script")
+def use_text_as_script(project: str, story: str, body: UseTextBody = Body(default=UseTextBody()),
+                       state: AppState = Depends(get_state)) -> dict[str, Any]:
+    """Treat the story's text as the finished script: no AI writer, no script approval, start at the voiceover."""
+    from ...pipeline.fullscript import install_user_script
+
+    _require_idle(state, project, story)
+    store = state.projects.stories(project)
+    current = store.read_brief(story).model_dump(mode="json")
+    current["input_mode"] = "full_script"
+    if body.text is not None:
+        current["idea"] = body.text
+    if not (current.get("idea") or "").strip():
+        raise ValidationFailed("There is no text to use as the script. Paste your script first.")
+    brief = Brief.model_validate(current)
+    if body.run:
+        _needs_confirmation(state, project, story, body.confirm_heavy, "voiceover")
+    store.write_brief(story, brief)
+    install_user_script(store, story, brief, state.projects.read_prompt(project, "image_style.txt").strip())
+    job = None
+    if body.run:
+        job = state.queue.active_for_story(project, story)
+        if job and job["status"] in ("awaiting_approval", "paused", "blocked", "interrupted"):
+            state.queue.requeue(job["id"], plan_update={"from_stage": "voiceover", "regenerate_script": False},
+                                message="Using your text as the script - starting at the voiceover")
+        else:
+            job = state.queue.enqueue(project, story, "pipeline", {"from_stage": "voiceover"})
+    return {"job": job, "detail": story_detail(state, project, story)}
+
+
 class ScriptBody(BaseModel):
     script: dict[str, Any]
     renumber: bool = True

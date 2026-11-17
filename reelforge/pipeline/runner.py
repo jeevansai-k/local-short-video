@@ -208,6 +208,13 @@ class PipelineRunner:
 
     MODEL_STAGES = {"script": "llm", "voiceover": "tts", "keyframes": "image", "motion": "video", "captions": "align"}
 
+    @staticmethod
+    def _needs_llm(ctx: RunContext) -> bool:
+        """Will the script stage actually call the LLM? (Not for a pasted full script or a kept script.)"""
+        if ctx.brief.input_mode == "full_script":
+            return False
+        return ctx.store.read_script(ctx.story_id) is None or bool(ctx.plan.get("regenerate_script"))
+
     def _refresh_models(self, ctx: RunContext, sid: str) -> None:
         """Re-read the saved model configuration right before a model stage runs, so a change made while the job
         waited (approval, pause, retry) is used - never the snapshot taken when the job was claimed."""
@@ -219,8 +226,12 @@ class PipelineRunner:
             app = self.settings_loader()
             resolved = resolve_stage_models(app, self.projects.get_config(ctx.project), self.db,
                                             (job.get("plan") or {}).get("model_map"), env=self.env,
-                                            auto_llm=cfg_name == "llm")
+                                            auto_llm=cfg_name == "llm",
+                                            import_gguf=cfg_name == "llm" and self._needs_llm(ctx),
+                                            on_progress=lambda m: ctx.log(m, "info"))
         except ReelForgeError as exc:
+            if exc.code == "gguf_unavailable":
+                raise
             ctx.log(f"Could not re-read the saved models ({exc.message}); using the ones from the start of this run.",
                     "warning")
             return

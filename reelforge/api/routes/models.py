@@ -73,6 +73,20 @@ def suggestions(state: AppState = Depends(get_state)) -> list[dict[str, str]]:
     return state.scanner.suggestions()
 
 
+@router.post("/models/auto-discover")
+def auto_discover(state: AppState = Depends(get_state)) -> dict[str, Any]:
+    """Register LM Studio's and ComfyUI's model folders (and folders of saved model paths), then rescan."""
+    from ...models.autodiscover import auto_register, comfyui_models_dir, lmstudio_models_dirs
+
+    app = state.settings()
+    added = auto_register(state.scanner, app)
+    if not state.scanner.status.running:
+        _scan_async(state, None)
+    comfy = comfyui_models_dir(app)
+    return {"added": added, "lmstudio_dirs": [str(p) for p in lmstudio_models_dirs()],
+            "comfyui_models": str(comfy) if comfy else None, "folders": state.scanner.folders()}
+
+
 @router.post("/models/scan")
 def scan(body: dict[str, Any] = Body(default={}), state: AppState = Depends(get_state)) -> dict[str, Any]:
     if state.scanner.status.running:

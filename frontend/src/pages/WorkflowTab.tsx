@@ -49,7 +49,8 @@ function ScriptTools({ stage, value, onApplied }: { stage: WorkflowStage; value:
   const refresh = async () => {
     setBusy("refresh");
     try {
-      await api("/models/scan", { body: {} }).catch(() => undefined); // registered local folders
+      // registers LM Studio's / ComfyUI's model folders if they are new, then rescans every folder
+      await api("/models/auto-discover", { body: {} }).catch(() => api("/models/scan", { body: {} }).catch(() => undefined));
       await Promise.all([qc.invalidateQueries({ queryKey: ["workflow"] }), qc.invalidateQueries({ queryKey: ["llm-models"] }), qc.invalidateQueries({ queryKey: ["models"] })]);
       toast.success("Models refreshed", "LM Studio, Ollama and your model folders were checked just now.");
     } finally {
@@ -107,7 +108,7 @@ function ScriptTools({ stage, value, onApplied }: { stage: WorkflowStage; value:
 }
 
 const EMPTY_HINT: Record<ModelMapKey, string> = {
-  script_model: "Start LM Studio or Ollama (Settings → Local services can do it) and press Refresh Models.",
+  script_model: "Start LM Studio or Ollama (Settings → Local services can do it) and press Refresh Models — or add the folder of a .gguf file (it runs through LM Studio or Ollama).",
   voice_model: "Add the folder (or the file) of kokoro-v1.0.onnx — keep voices-v1.0.bin next to it — or a Piper voice (.onnx + .onnx.json).",
   keyframes_model: "Add ComfyUI's models folder, or the folder that holds your FLUX GGUF / SDXL / SD 1.5 file.",
   motion_model: "Optional. Add the folder that holds a Wan 2.2 TI2V 5B file.",
@@ -118,7 +119,7 @@ function LinkIntoComfy({ options, comfyDir, onDone }: { options: WorkflowOption[
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const items = options.filter((o) => o.fixable === "link_comfyui");
-  if (items.length === 0) return null;
+  if (items.length === 0 || comfyDir) return null; // with a known ComfyUI folder, Save links them automatically
   return (
     <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs dark:border-amber-800 dark:bg-amber-950/30">
       <div className="font-medium">Found, but outside ComfyUI's folders — ComfyUI only loads models from its own <span className="kbd">models/</span> sub-folders.</div>
@@ -173,7 +174,7 @@ function StageRow({ stage, value, onChange, onApplied, comfyDir }: { stage: Work
         {stage.options.length === 0 && (
           <div className="text-xs text-amber-700 dark:text-amber-300">
             No {stage.label.toLowerCase()} models found yet. {EMPTY_HINT[stage.key]}
-            {stage.key !== "script_model" && (
+            {(
               <button type="button" className="ml-1 underline" onClick={() => { const el = document.getElementById("wf-add-path"); el?.scrollIntoView({ behavior: "smooth", block: "center" }); (el as HTMLInputElement | null)?.focus(); }}>
                 Add a folder or file…
               </button>
@@ -223,9 +224,30 @@ function AddModels({ folders, onChanged }: { folders: Workflow["folders"]; onCha
       title={<span className="flex items-center gap-2"><FolderPlus className="size-4" /> Where are your models?</span>}
       subtitle="Paste the path of a model file or its folder (for example /mnt/data/models/kokoro-v1.0.onnx). The folder is scanned read-only and every model in it appears in the lists below. Nothing is moved or copied."
       actions={
-        <button className="btn btn-sm" disabled={scan?.running} onClick={async () => { try { await api("/models/scan", { body: {} }); } catch (e) { toast.error(e); } }}>
-          {scan?.running ? <Spinner /> : <RefreshCw className="size-3.5" />} Rescan all
-        </button>
+        <>
+          <button
+            className="btn btn-sm"
+            disabled={scan?.running}
+            title="Adds LM Studio's models folder and ComfyUI's models folder (read from their settings), then scans everything"
+            onClick={async () => {
+              try {
+                const r = await api<{ added: string[]; lmstudio_dirs: string[]; comfyui_models: string | null }>("/models/auto-discover", { body: {} });
+                toast.success(
+                  r.added.length ? `Added ${r.added.length} folder${r.added.length === 1 ? "" : "s"}` : "No new folders",
+                  [r.lmstudio_dirs.length ? `LM Studio: ${r.lmstudio_dirs.join(", ")}` : "LM Studio folder not found", r.comfyui_models ? `ComfyUI: ${r.comfyui_models}` : "ComfyUI folder not found"].join(" · "),
+                );
+                onChanged();
+              } catch (e) {
+                toast.error(e);
+              }
+            }}
+          >
+            <Wand2 className="size-3.5" /> Find my models automatically
+          </button>
+          <button className="btn btn-sm" disabled={scan?.running} onClick={async () => { try { await api("/models/scan", { body: {} }); } catch (e) { toast.error(e); } }}>
+            {scan?.running ? <Spinner /> : <RefreshCw className="size-3.5" />} Rescan all
+          </button>
+        </>
       }
     >
       <FolderBrowser open={browse} onClose={() => setBrowse(false)} onPick={add} title="Choose a folder that contains models" />
@@ -401,11 +423,11 @@ export default function WorkflowTab() {
     setBusy(true);
     setSaveErr(null);
     try {
-      await api<Workflow>("/models/workflow", {
+      const r = await api<Workflow & { linked?: string[] }>("/models/workflow", {
         method: "PUT",
         body: { model_map: Object.fromEntries(data.stages.map((s) => [s.key, draft[s.key] || null])), scope, project: data.project },
       });
-      toast.success("Workflow models saved", scope === "project" ? `Project ${data.project}` : "All projects");
+      toast.success("Workflow models saved", [scope === "project" ? `Project ${data.project}` : "All projects", ...(r.linked ?? [])].join(" · "));
       qc.invalidateQueries({ queryKey: ["workflow"] });
       qc.invalidateQueries({ queryKey: ["stages"] });
       qc.invalidateQueries({ queryKey: ["voices"] });

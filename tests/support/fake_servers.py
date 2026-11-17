@@ -24,6 +24,8 @@ class FakeLLMServers:
         self.chat_requests: list[dict[str, Any]] = []
         self.script_json = script_json
         self.native_api = True                           # False -> only /v1/models (llama.cpp style)
+        self.blobs: dict[str, int] = {}                  # Ollama blob digest -> bytes received
+        self.created: list[dict[str, Any]] = []          # Ollama /api/create bodies
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -51,7 +53,39 @@ class FakeLLMServers:
                     return self._json(200, {"version": "0.0-test"})
                 self._json(404, {"error": "not found"})
 
+            def do_HEAD(self) -> None:  # noqa: N802
+                code = 200 if self.path.startswith("/api/blobs/") and self.path.split("/")[-1] in owner.blobs else 404
+                self.send_response(code)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def _raw(self) -> bytes:
+                if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+                    out = b""
+                    while True:
+                        size = int(self.rfile.readline().strip() or b"0", 16)
+                        if size == 0:
+                            self.rfile.readline()
+                            return out
+                        out += self.rfile.read(size)
+                        self.rfile.readline()
+                return self.rfile.read(int(self.headers.get("Content-Length", 0)))
+
             def do_POST(self) -> None:  # noqa: N802
+                if self.path.startswith("/api/blobs/"):
+                    owner.blobs[self.path.split("/")[-1]] = len(self._raw())
+                    self.send_response(201)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if self.path == "/api/create":
+                    body = json.loads(self._raw() or b"{}")
+                    if not all(d in owner.blobs for d in (body.get("files") or {}).values()):
+                        return self._json(400, {"error": "blob not found"})
+                    owner.created.append(body)
+                    owner.ollama_models.append({"name": f"{body['model']}:latest", "model": f"{body['model']}:latest",
+                                                "size": 1, "details": {"format": "gguf"}})
+                    return self._json(200, {"status": "success"})
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
                 if self.path == "/__control":      # lets an external harness change what the "server" offers
                     for m in body.get("add_lm", []):

@@ -58,11 +58,11 @@ class AppState:
 
     async def _register_configured_paths(self) -> None:
         """Models whose path is saved in Settings are always visible: register their folder if nothing covers it."""
+        from ..models.autodiscover import auto_register
+
         app = self.settings()
-        sm = app.stage_models
-        paths = [sm.tts.model_path, sm.tts.voices_path, sm.align.model_path]
         try:
-            added = await asyncio.to_thread(self.scanner.ensure_registered, paths)
+            added = await asyncio.to_thread(auto_register, self.scanner, app)
             if added:
                 log.info("Registered model folder(s) from your saved settings: %s", ", ".join(added))
                 await asyncio.to_thread(self.scanner.scan, None, app.vram_reserve_gb)

@@ -72,7 +72,8 @@ class PipelineRunner:
         paths = store.paths(story)
         paths.ensure()
         brief = store.read_brief(story)
-        resolved = resolve_stage_models(app, cfg, self.db, (job.get("plan") or {}).get("model_map"))
+        resolved = resolve_stage_models(app, cfg, self.db, (job.get("plan") or {}).get("model_map"),
+                                        env=self.env, auto_llm=True)
         sm = resolved.sm
         events = JobEvents(self.db, job["id"], paths.logs)
 
@@ -217,7 +218,8 @@ class PipelineRunner:
             job = self.queue.get(ctx.events.job_id) or {}
             app = self.settings_loader()
             resolved = resolve_stage_models(app, self.projects.get_config(ctx.project), self.db,
-                                            (job.get("plan") or {}).get("model_map"))
+                                            (job.get("plan") or {}).get("model_map"), env=self.env,
+                                            auto_llm=cfg_name == "llm")
         except ReelForgeError as exc:
             ctx.log(f"Could not re-read the saved models ({exc.message}); using the ones from the start of this run.",
                     "warning")

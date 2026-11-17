@@ -247,14 +247,40 @@ def make_lookup(scanner: ModelScanner, live_ollama: list[dict[str, Any]] | None 
     return lookup
 
 
+def _auto_script_model(res: Resolved, app: AppSettings, env: Any) -> None:
+    """No script model is assigned and none is set in the stage settings: use what the local servers offer.
+
+    LM Studio and Ollama are treated alike. Preference: a model that is already loaded, then the largest one rated
+    safe for this PC (never a model that would not fit). Nothing is saved - this only decides for this run, and it
+    is announced in the log so the choice is never silent."""
+    from .llm_discovery import discover, lightweight_choice
+
+    llm = res.sm.llm
+    if llm.model:
+        return
+    found = discover(app, env)
+    usable = [m for m in found["models"] if m["risk"] in ("safe", "unknown")]
+    pick = lightweight_choice(usable) if usable else None
+    if pick is None:
+        return
+    llm.backend, llm.model = ("ollama" if pick["provider"] == "ollama" else "openai_compat"), pick["model"]
+    res.bindings.append({"key": "script_model", "stage": "script", "model_id": pick["id"], "name": pick["model"],
+                         "backend": llm.backend, "auto": True})
+    res.warnings.append(f"Script writer: no model was chosen, so {pick['model']} ({pick['provider_label']}, "
+                        f"{pick['label']}) is used for this run. Pick one in Models → Workflow models to keep your own choice.")
+
+
 def resolve_stage_models(app: AppSettings, project: ProjectConfig | None, db: Database,
-                         plan_map: dict[str, Any] | None = None) -> Resolved:
+                         plan_map: dict[str, Any] | None = None, *, env: Any = None, auto_llm: bool = False) -> Resolved:
     """Stage parameters + the model map applied on top. Raises ModelNotConfigured with advice when a bound
-    model is gone or does not fit its stage."""
+    model is gone or does not fit its stage. With ``auto_llm`` (job runs and preflight) an unassigned script model
+    is filled in from whatever LM Studio / Ollama offers."""
     sm = effective_stage_models(app, project)
     mapping = merged_map(app, project, plan_map)
     res = Resolved(sm=sm)
     if not mapping:
+        if auto_llm and env is not None:
+            _auto_script_model(res, app, env)
         return res
     scanner = ModelScanner(db)
     records = scanner.list()
@@ -284,6 +310,8 @@ def resolve_stage_models(app: AppSettings, project: ProjectConfig | None, db: Da
             "key": key, "stage": spec.stage, "model_id": mid, "name": rec.get("name"), "family": rec.get("family"),
             "format": rec.get("format"), "quant": rec.get("quant"), "path": rec.get("path"),
             "backend": getattr(getattr(sm, spec.cfg), "backend", None)})
+    if auto_llm and env is not None and "script_model" not in mapping:
+        _auto_script_model(res, app, env)
     return res
 
 

@@ -60,7 +60,7 @@ def build_preflight(state: AppState, project: str, story: str, from_stage: str |
     warnings: list[str] = []
     bindings: list[dict[str, Any]] = []
     try:
-        resolved = resolve_stage_models(app, cfg, state.db, model_map)
+        resolved = resolve_stage_models(app, cfg, state.db, model_map, env=env, auto_llm=True)
         sm, bindings = resolved.sm, resolved.bindings
         warnings += resolved.warnings
     except ReelForgeError as exc:

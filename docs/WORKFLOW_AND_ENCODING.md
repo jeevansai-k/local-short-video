@@ -169,3 +169,11 @@ ComfyUI only loads from its own `models/` sub-folders, so an image or video mode
 **Link into ComfyUI** button (`POST /api/models/{id}/link-comfyui`): it creates a symbolic link in `unet/`, `checkpoints/`,
 `diffusion_models/`, `vae/`, `text_encoders/` or `loras/` (never copies or moves your file). It needs ComfyUI's models folder
 to be registered first. On Windows, symbolic links need Developer Mode; otherwise copy the file or use `extra_model_paths.yaml`.
+
+## 11. No script model chosen?
+
+LM Studio and Ollama are equal citizens for the Script writer. If no model is assigned (and none is set in the stage settings), a run
+and the preflight look at **both** servers and use the best lightweight installed model: one that is already loaded first, then the
+largest one rated safe for your VRAM - never one that would not fit. The choice is for that run only (nothing is saved), shows as
+`auto` in the `models.plan` event and as a warning in the log. An explicit choice is never overridden. If neither server has a usable
+model the stage stops with a message naming both and how to fix it.

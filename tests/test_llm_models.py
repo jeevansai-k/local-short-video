@@ -194,3 +194,46 @@ def test_a_change_made_while_a_job_waits_is_picked_up_by_the_next_stage(client, 
     client.put("/api/models/workflow", json={"model_map": {"script_model": f"openai:{GOOD}"}})        # user changes it
     runner._refresh_models(ctx, "script")                                                             # stage starts
     assert ctx.sm.llm.model == GOOD and ctx.factory.sm.llm.model == GOOD
+
+
+# ---------------------------------------------------------------- nothing assigned: LM Studio works like Ollama
+def test_unassigned_script_model_is_taken_from_lm_studio_or_ollama(client, servers, env, projects) -> None:
+    """No model chosen anywhere: the script stage must not insist on Ollama - it uses what is installed."""
+    servers.add_lm("big-27b")                          # not safe for 6 GB: must never be auto-picked
+    servers.add_lm(GOOD, loaded=True)
+    slug, sid = make_story(projects)
+    servers.script_json = mock_script_json(projects.stories(slug).read_brief(sid))
+    st = client.rf
+    assert st.settings().model_map.script_model is None and st.settings().stage_models.llm.model == ""
+    runner = PipelineRunner(env, st.db, st.queue, st.projects)
+    job = st.queue.enqueue(slug, sid, "pipeline", {"until_stage": "script"})
+    assert run_until_idle(runner, st.queue) == "completed"
+    assert {r["model"] for r in servers.chat_requests} == {GOOD}                       # LM Studio, the small loaded model
+    events = [e for e in client.get(f"/api/jobs/{job['id']}/events").json() if e["event"] == "models.plan"]
+    auto = next(b for b in events[0]["data"]["bindings"] if b["key"] == "script_model")
+    assert auto["auto"] and auto["name"] == GOOD and auto["backend"] == "openai_compat"
+    assert st.settings().model_map.script_model is None                                 # nothing was saved behind your back
+    pf = client.post(f"/api/projects/{slug}/stories/{sid}/preflight", json={"regenerate_script": True}).json()
+    script = next(s for s in pf["stages"] if s["stage"] == "script")
+    assert script["backend"] == "openai_compat" and script["model"] == GOOD and not script["blocking"]
+
+
+def test_unassigned_script_model_prefers_ollama_when_only_ollama_has_one(client, servers, env, projects) -> None:
+    servers.ollama_models = [{"name": "qwen3:4b", "details": {"parameter_size": "4.0B", "quantization_level": "Q4_K_M"}}]
+    slug, sid = make_story(projects)
+    st = client.rf
+    res = __import__("reelforge.models.workflow", fromlist=["x"]).resolve_stage_models(
+        st.settings(), st.projects.get_config(slug), st.db, env=env, auto_llm=True)
+    assert res.sm.llm.backend == "ollama" and res.sm.llm.model == "qwen3:4b"
+    assert any("no model was chosen" in w for w in res.warnings)
+
+
+def test_an_explicit_choice_is_never_overridden_by_the_auto_pick(client, servers, env, projects) -> None:
+    servers.add_lm(GOOD, loaded=True)
+    servers.add_lm("other-7b")
+    slug, _ = make_story(projects)
+    client.put("/api/models/workflow", json={"model_map": {"script_model": "openai:other-7b"}})
+    st = client.rf
+    from reelforge.models.workflow import resolve_stage_models
+    res = resolve_stage_models(st.settings(), st.projects.get_config(slug), st.db, env=env, auto_llm=True)
+    assert res.sm.llm.model == "other-7b" and not any(b.get("auto") for b in res.bindings)

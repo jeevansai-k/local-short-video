@@ -234,12 +234,16 @@ def test_each_stage_runs_its_assigned_model(client, env, db, queue, projects, fa
 
 def test_unassigned_real_stage_fails_loudly_not_silently(env, db, queue, projects) -> None:
     """No fake backends, no models configured: the first stage must fail with advice (no simulated output)."""
+    from reelforge.settings_store import patch_app_settings
+
+    patch_app_settings(db, {"ollama_url": "http://127.0.0.1:9", "openai_compat_url": "http://127.0.0.1:9/v1"})  # no servers
     slug, sid = make_story(projects)
     runner = PipelineRunner(env, db, queue, projects)
     job = queue.enqueue(slug, sid, "pipeline", {"until_stage": "script"})
     assert run_until_idle(runner, queue) == "failed"
     err = queue.get(job["id"])["error"]
     assert err["code"] in ("model_not_configured", "backend_unavailable") and err["advice"], err
+    assert "LM Studio" in err["message"] and "Ollama" in err["message"]          # not an Ollama-only message
     st = projects.stories(slug).read_state(sid)
     assert st.stages["script"].status == "failed"
     assert projects.stories(slug).read_script(sid) is None

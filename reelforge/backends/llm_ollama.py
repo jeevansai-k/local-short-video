@@ -86,8 +86,11 @@ class OllamaLLM(LLMBackend):
     # ------------------------------------------------------------ lifecycle
     def check(self) -> None:
         if not self.model:
-            raise ModelNotConfigured("No Ollama model selected for script writing.",
-                                     advice=["Pick a model in Models → Stage assignment (for 6 GB VRAM: qwen3:4b or llama3.2:3b)."])
+            raise ModelNotConfigured(
+                "No script model is selected, and none was found on LM Studio or Ollama.",
+                advice=["Start LM Studio (or Ollama) with a model installed, then open Models → Workflow models → "
+                        "Script writer and choose it. LM Studio and Ollama models are both supported.",
+                        "For 6 GB of VRAM a 4B model fits (for example qwen3.5-4b or qwen3:4b)."])
         self.version()
         names = {m.get("name") for m in self.list_models()} | {m.get("model") for m in self.list_models()}
         wanted = self.model if ":" in self.model else f"{self.model}:latest"

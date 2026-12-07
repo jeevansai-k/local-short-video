@@ -44,7 +44,9 @@ def run_captions(ctx: RunContext) -> StageResult:
     cap = ctx.brief.captions
     chunks = build_chunks(all_words, max_words=cap.max_words)
     w, h = ctx.out_size
-    ass = to_ass(chunks, cap, w, h)
+    overlays = [(ts.start, ts.end, scene.on_screen_text) for scene, ts in
+                zip(script.scenes, tl.scenes, strict=False) if scene.on_screen_text]
+    ass = to_ass(chunks, cap, w, h, overlays=overlays)
     ctx.paths.subtitles.mkdir(parents=True, exist_ok=True)
     atomic_write_text(ctx.paths.subtitles / "captions.srt", to_srt(chunks, cap.uppercase))
     atomic_write_text(ctx.paths.subtitles / "captions.vtt", to_vtt(chunks, cap.uppercase))

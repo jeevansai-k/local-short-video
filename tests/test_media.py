@@ -29,6 +29,58 @@ def test_time_formats() -> None:
     assert ass_time(61.234) == "0:01:01.23"
 
 
+def test_scene_overlays_are_timed_and_independent_of_captions() -> None:
+    chunks = captions.build_chunks(captions.estimate_word_timings("Spoken words", 0, 1))
+    ass = captions.to_ass(chunks, CaptionSettings(enabled=False), 1080, 1920,
+                          overlays=[(1.25, 3.5, "A {sign}\\here"), (3.5, 5, "Next scene")])
+    assert "Dialogue: 1,0:00:01.25,0:00:03.50,Overlay,,0,0,0,,A (sign)/here" in ass
+    assert "Dialogue: 1,0:00:03.50,0:00:05.00,Overlay,,0,0,0,,Next scene" in ass
+    assert "Spoken" not in ass
+    assert "Spoken" in captions.to_srt(chunks)
+
+
+def test_caption_stage_writes_scene_text_with_scene_times(tmp_path) -> None:
+    from types import SimpleNamespace
+
+    from reelforge.pipeline.stage_captions import run_captions
+    from reelforge.schemas.script import Scene, Script
+    from reelforge.schemas.state import Timeline, TimelineScene
+
+    script = Script(scenes=[Scene(id="s01", narration="Spoken words", image_prompt="A picture",
+                                  on_screen_text="Scene title")])
+    timeline = Timeline(total_duration=2, width=320, height=240, scenes=[
+        TimelineScene(id="s01", index=1, start=0.5, end=2, audio_file="audio/scene_01.wav",
+                      audio_duration=1, gap_after=0.5)])
+    ctx = SimpleNamespace(script=lambda: script, store=SimpleNamespace(read_timeline=lambda _: timeline),
+                          story_id="story_001", factory=SimpleNamespace(aligner=lambda: None),
+                          brief=SimpleNamespace(captions=CaptionSettings(enabled=False)),
+                          out_size=(320, 240), paths=SimpleNamespace(subtitles=tmp_path), progress=lambda *_: None)
+    run_captions(ctx)
+    ass = (tmp_path / "captions.ass").read_text()
+    assert "Dialogue: 1,0:00:00.50,0:00:02.00,Overlay,,0,0,0,,Scene title" in ass
+    assert "Spoken words" in (tmp_path / "captions.srt").read_text()
+    assert "Spoken" not in ass
+
+
+def test_visual_bible_changes_keyframe_prompt_and_cache_key() -> None:
+    from types import SimpleNamespace
+
+    from reelforge.pipeline.stage_visuals import keyframe_fingerprint
+    from reelforge.schemas.script import Scene
+
+    image = SimpleNamespace(negative_prompt="", steps=4, cfg=1, sampler="x", scheduler="x", models={})
+    script = SimpleNamespace(visual_bible="A red coat")
+    ctx = SimpleNamespace(story_id="story_001", brief=SimpleNamespace(seed=1, visual_style="cinematic"),
+                          sm=SimpleNamespace(image=image), prompt_file=lambda _: "", script=lambda: script)
+    backend = SimpleNamespace(perf_key=lambda: "image")
+    scene = Scene(id="s01", narration="Hello", image_prompt="A person walks")
+    first_fp, first = keyframe_fingerprint(ctx, backend, scene, 1, (512, 512))
+    script.visual_bible = "A blue coat"
+    second_fp, second = keyframe_fingerprint(ctx, backend, scene, 1, (512, 512))
+    assert "A red coat" in first["prompt"] and "A blue coat" in second["prompt"]
+    assert first_fp != second_fp
+
+
 def test_word_timing_estimate_covers_span() -> None:
     w = captions.estimate_word_timings("Hello there, brave new world.", 1.0, 4.0)
     assert [x.w for x in w] == ["Hello", "there,", "brave", "new", "world."]

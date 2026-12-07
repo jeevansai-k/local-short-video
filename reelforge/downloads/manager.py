@@ -166,12 +166,17 @@ class DownloadManager:
             slots = MAX_PARALLEL - len(self._threads)
             if slots <= 0:
                 return
-            for r in self.db.query("SELECT id FROM downloads WHERE status='queued' ORDER BY created_at LIMIT ?",
-                                   (slots,)):
+            for r in self.db.query("SELECT id FROM downloads WHERE status='queued' ORDER BY created_at"):
+                # A paused download can be resumed before its previous thread exits.
+                if r["id"] in self._threads:
+                    continue
+                if slots <= 0:
+                    break
                 t = threading.Thread(target=self._run, args=(r["id"],), name=f"download-{r['id']}", daemon=True)
                 self._threads[r["id"]] = t
                 self._update(r["id"], status="downloading")
                 t.start()
+                slots -= 1
 
     def _run(self, did: str) -> None:
         try:
@@ -186,7 +191,9 @@ class DownloadManager:
             log.exception("download %s failed", did)
             self._update(did, status="failed", error=f"{type(exc).__name__}: {exc}")
         finally:
-            self._flags.pop(did, None)
+            with self._lock:
+                self._flags.pop(did, None)
+                self._threads.pop(did, None)
             self._schedule()
 
     def _client(self) -> httpx.Client:

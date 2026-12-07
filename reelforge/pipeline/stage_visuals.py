@@ -16,11 +16,12 @@ from .common import StageResult, scene_file, scene_seed
 from .context import RunContext
 
 
-def compose_prompt(scene: Scene, style: str) -> str:
+def compose_prompt(scene: Scene, style: str, visual_bible: str = "") -> str:
     p = scene.image_prompt.strip().rstrip(".,")
-    style = (style or "").strip().rstrip(".,")
-    if style and style.lower() not in p.lower():
-        p = f"{p}, {style}"
+    for part in (visual_bible, style):
+        part = (part or "").strip().rstrip(".,")
+        if part and part.lower() not in p.lower():
+            p = f"{p}, {part}"
     return p
 
 
@@ -37,7 +38,7 @@ def _style(ctx: RunContext) -> str:
 
 def keyframe_fingerprint(ctx: RunContext, backend, scene: Scene, index: int, size: tuple[int, int]) -> tuple[str, dict]:
     seed = scene_seed(ctx.story_id, ctx.brief.seed, index, scene.seed)
-    params = {"prompt": compose_prompt(scene, _style(ctx)), "negative": _negative(ctx, scene), "seed": seed,
+    params = {"prompt": compose_prompt(scene, _style(ctx), ctx.script().visual_bible), "negative": _negative(ctx, scene), "seed": seed,
               "w": size[0], "h": size[1], "backend": backend.perf_key(),
               "cfg": {"steps": ctx.sm.image.steps, "cfg": ctx.sm.image.cfg, "sampler": ctx.sm.image.sampler,
                       "scheduler": ctx.sm.image.scheduler, "models": ctx.sm.image.models}}

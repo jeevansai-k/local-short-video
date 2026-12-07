@@ -421,6 +421,9 @@ class ModelScanner:
 
     @staticmethod
     def _detect_file(p: Path, ext: str, names: set[str], budget: dict[str, Any]) -> dict[str, Any] | None:
+        # Some detectors identify a model by name alone, so verify it can actually be opened.
+        with p.open("rb"):
+            pass
         if ext == ".gguf":
             return detect_gguf(p, budget)
         if ext in (".safetensors", ".sft"):

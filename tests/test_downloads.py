@@ -70,6 +70,34 @@ def make_dm(env, db) -> DownloadManager:
     return DownloadManager(db, env, settings_loader=AppSettings)
 
 
+def test_queued_download_starts_when_one_slot_frees(env, db, monkeypatch) -> None:
+    dm = make_dm(env, db)
+    started = [threading.Event() for _ in range(3)]
+    release = [threading.Event() for _ in range(2)]
+
+    def run(row):
+        i = int(row["data"]["title"])
+        started[i].set()
+        if i < 2:
+            assert release[i].wait(10)
+        dm._update(row["id"], status="completed")
+
+    monkeypatch.setattr(dm, "_run_http", run)
+    try:
+        jobs = [dm.create(kind="http", title=str(i), url="http://localhost", dest=None, size=None,
+                          sha256=None, tier="official", license_=None) for i in range(3)]
+        assert started[0].wait(2) and started[1].wait(2)
+        assert not started[2].is_set()
+        release[0].set()
+        assert started[2].wait(3)
+        assert dm._row(jobs[1]["id"])["status"] == "downloading"
+    finally:
+        for event in release:
+            event.set()
+        for thread in list(dm._threads.values()):
+            thread.join(timeout=5)
+
+
 def test_policy() -> None:
     assert tier_for_hf("black-forest-labs/FLUX.1-schnell") == "official"
     assert tier_for_hf("city96/FLUX.1-schnell-gguf") == "community"

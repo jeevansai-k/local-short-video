@@ -38,21 +38,22 @@ function SceneReview({ d, scene, index, project, story, busy }: { d: StoryDetail
       });
       await qc.invalidateQueries({ queryKey: ["story", project, story] });
       toast.success(`Scene ${index + 1} saved`, "Regenerate the parts you changed, or re-run the pipeline.");
+      return true;
     } catch (e) {
       toast.error(e);
+      return false;
     }
   };
-  const regen = (targets: ("voice" | "image" | "motion")[]) =>
-    heavy.run(
-      async (confirm) => {
-        if (dirty) await save();
-        return api(`/projects/${project}/stories/${story}/scenes/${scene.id}/regenerate`, { body: { targets, new_seed: true, confirm_heavy: confirm } });
-      },
+  const regen = async (targets: ("voice" | "image" | "motion")[]) => {
+    if (dirty && !(await save())) return;
+    await heavy.run(
+      (confirm) => api(`/projects/${project}/stories/${story}/scenes/${scene.id}/regenerate`, { body: { targets, new_seed: true, confirm_heavy: confirm } }),
       () => {
         qc.invalidateQueries();
         toast.info(`Regenerating scene ${index + 1}`, "Follow progress in the Pipeline page.");
       },
     );
+  };
   return (
     <div className="card p-3">
       <div className="flex gap-3">

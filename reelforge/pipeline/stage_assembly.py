@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import time
 from pathlib import Path
 
@@ -113,16 +114,17 @@ def run_assembly(ctx: RunContext) -> StageResult:
     logo = resolve_logo(ctx)
     cap = ctx.brief.captions
     ass = ctx.paths.subtitles / "captions.ass"
-    use_ass = cap.enabled and ass.is_file()
-    if cap.enabled and not info.has_libass:
-        ctx.warn("This FFmpeg build has no libass, so captions cannot be burned in. They are still exported as SRT.")
+    has_overlays = any(s.on_screen_text and s.on_screen_text.strip() for s in script.scenes)
+    use_ass = (cap.enabled or has_overlays) and ass.is_file()
+    if use_ass and not info.has_libass:
+        ctx.warn("This FFmpeg build has no libass, so captions and on-screen text cannot be burned in. Captions are still exported as SRT.")
         use_ass = False
     fonts_dir = ctx.paths.project_dir / "assets" / "fonts"
     has_fonts = fonts_dir.is_dir() and any(fonts_dir.glob("*.[ot]tf"))
     narration = ctx.paths.audio / "narration.wav"
     final_fp = fingerprint({
         "segments": [s.fingerprint for s in specs], "narration": _file_sig(narration),
-        "ass": _file_sig(ass) if use_ass else None, "fonts": has_fonts,
+        "ass": hashlib.sha256(ass.read_bytes()).hexdigest() if use_ass else None, "fonts": has_fonts,
         "music": [str(music.path), music.volume_db, music.ducking, music.fade_in, music.fade_out] if music else None,
         "logo": [_file_sig(logo.path), logo.position, logo.opacity, logo.scale] if logo else None,
         "enc": [enc.choice.codec, enc.preset, enc.crf, enc.fps, enc.audio_bitrate, enc.loudness_lufs, enc.true_peak], "size": [w, h], "duration": tl.total_duration,

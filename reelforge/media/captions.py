@@ -172,7 +172,8 @@ def ass_escape(text: str) -> str:
     return text.replace("\\", "/").replace("{", "(").replace("}", ")").replace("\n", "\\N")
 
 
-def to_ass(chunks: list[Chunk], settings: CaptionSettings, width: int, height: int) -> str:
+def to_ass(chunks: list[Chunk], settings: CaptionSettings, width: int, height: int, *,
+           overlays: list[tuple[float, float, str]] | None = None) -> str:
     style = CAPTION_STYLES.get(settings.style, CAPTION_STYLES["bold_pop"])
     scale = min(width, height) / 1080.0
     size = int(round((settings.font_size or style["size"]) * scale))
@@ -197,14 +198,17 @@ def to_ass(chunks: list[Chunk], settings: CaptionSettings, width: int, height: i
         "MarginR, MarginV, Encoding\n"
         f"Style: Caption,{font},{size},{style['primary']},{style['highlight']},{style['outline_col']},{style['back']},"
         f"{bold},0,0,0,100,100,0,0,1,{max(0, round(style['outline'] * scale, 1))},{max(0, round(style['shadow'] * scale, 1))},"
-        f"{align},{margin_lr},{margin_lr},{margin_v},1\n\n"
+        f"{align},{margin_lr},{margin_lr},{margin_v},1\n"
+        f"Style: Overlay,{font},{size},{style['primary']},{style['primary']},{style['outline_col']},{style['back']},"
+        f"{bold},0,0,0,100,100,0,0,1,{max(0, round(style['outline'] * scale, 1))},"
+        f"{max(0, round(style['shadow'] * scale, 1))},8,{margin_lr},{margin_lr},{int(height * 0.08)},1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     cjk = _is_cjk_chunks(chunks)
     sep = "" if cjk else " "
     events: list[str] = []
-    for c in chunks:
+    for c in chunks if settings.enabled else []:
         words_txt = [ass_escape(w.w.upper() if settings.uppercase else w.w) for w in c.words]
         if not settings.highlight_words or len(c.words) == 1 and not style["pop"]:
             events.append(_event(c.start, c.end, _join_lines(c, words_txt, None, None, sep), style, True))
@@ -216,6 +220,9 @@ def to_ass(chunks: list[Chunk], settings: CaptionSettings, width: int, height: i
                 continue
             text = _join_lines(c, words_txt, j, style["highlight"], sep)
             events.append(_event(ev_start, ev_end, text, style, j == 0))
+    for start, end, text in overlays or []:
+        if text.strip() and end > start:
+            events.append(f"Dialogue: 1,{ass_time(start)},{ass_time(end)},Overlay,,0,0,0,,{ass_escape(text.strip())}")
     return header + "\n".join(events) + "\n"
 
 

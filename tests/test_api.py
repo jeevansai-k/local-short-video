@@ -86,6 +86,17 @@ def test_confirmation_required_for_real_models(client) -> None:
     assert r.status_code == 200 and r.json()["job"]["status"] == "queued"
 
 
+def test_invalid_scene_edit_returns_validation_error(client) -> None:
+    slug = client.post("/api/projects", json={"name": "Review Demo"}).json()["project"]["slug"]
+    sid = client.post(f"/api/projects/{slug}/stories", json={"idea": "A synthetic story"}).json()["summary"]["id"]
+    script = {"scenes": [{"id": "s01", "narration": "Original", "image_prompt": "A picture"}]}
+    assert client.put(f"/api/projects/{slug}/stories/{sid}/script", json={"script": script}).status_code == 200
+    response = client.patch(f"/api/projects/{slug}/stories/{sid}/scenes/s01", json={"narration": "   "})
+    assert response.status_code == 422
+    assert "must not be empty" in response.json()["error"]["message"]
+    assert client.get(f"/api/projects/{slug}/stories/{sid}").json()["script"]["scenes"][0]["narration"] == "Original"
+
+
 @needs_ffmpeg
 def test_end_to_end_through_api(client, fake_backends) -> None:
     slug = client.post("/api/projects", json={"name": "Horror Stories", "preset": "horror"}).json()["project"]["slug"]

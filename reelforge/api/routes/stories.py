@@ -289,7 +289,8 @@ def patch_scene(project: str, story: str, scene_id: str, body: ScenePatch,
     try:
         new = Script.model_validate(data)
     except ValidationError as exc:
-        raise ValidationFailed(f"Invalid scene: {exc.errors()[0]['msg']}", details={"errors": exc.errors(include_url=False)})
+        raise ValidationFailed(f"Invalid scene: {exc.errors()[0]['msg']}",
+                               details={"errors": exc.errors(include_url=False, include_context=False)})
     store.write_script(story, new)
     restamp_if_approved(store, story, "script")
     return story_detail(state, project, story)

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 from ..config import Settings
@@ -53,6 +54,10 @@ class WorkerSupervisor:
             cmd = [sys.executable, "-m", "reelforge.worker", "--parent-pid", str(os.getpid()),
                    "--worker-id", self.worker_id]
             env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1"}
+            # the worker runs with cwd = RF_HOME, which may not contain the package (not pip-installed): make sure
+            # the folder that holds ``reelforge`` is importable, or the worker dies at start-up and restarts forever
+            pkg_root = str(Path(__file__).resolve().parents[2])
+            env["PYTHONPATH"] = os.pathsep.join([pkg_root, *[p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]])
             self.env.logs_path.mkdir(parents=True, exist_ok=True)
             out = open(self.env.logs_path / "worker.out.log", "a", encoding="utf-8")  # noqa: SIM115
             kwargs: dict[str, Any] = {}

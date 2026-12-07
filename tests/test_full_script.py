@@ -123,3 +123,13 @@ def test_editing_the_script_later_still_works(client) -> None:
     assert r.status_code == 200 and r.json()["script"]["scenes"][0]["narration"] == "A new opening line."
     st = client.get(f"/api/projects/{slug}/stories/{sid}").json()["state"]
     assert st["approvals"]["script"]["approved"]                                # user edits keep the approval valid
+
+
+def test_full_script_image_prompt_has_no_doubled_punctuation() -> None:
+    from reelforge.pipeline.fullscript import build_script
+    from reelforge.schemas.brief import Brief
+
+    s = build_script(Brief(idea="[Scene 1]\nThe museum was silent.\n\n[Scene 2]\nThen it moved!", input_mode="full_script",
+                           visual_style="dark film still"))
+    assert s.scenes[0].image_prompt == "The museum was silent, dark film still"
+    assert s.scenes[1].image_prompt == "Then it moved, dark film still"

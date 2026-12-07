@@ -27,7 +27,7 @@ def build_script(brief: Brief, default_style: str = "") -> Script:
     scenes = []
     for i, text in enumerate(parsed.scenes, start=1):
         d: dict = {"id": scene_id(i), "narration": text,
-                   "image_prompt": f"{truncate(text, 200)}, {style}".strip(", "),
+                   "image_prompt": ", ".join(x for x in (truncate(text, 200).rstrip(" .!?…;:,"), style) if x),
                    "motion_prompt": "slow cinematic camera movement", "camera_move": MOVES[(i - 1) % len(MOVES)]}
         hint = parsed.hints[i - 1] if i - 1 < len(parsed.hints) else None
         if hint and 0.5 <= hint <= 60:

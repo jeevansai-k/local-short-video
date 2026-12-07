@@ -20,8 +20,9 @@ short-form videos — tuned to run safely on a 6 GB laptop GPU.**
 ![FFmpeg](https://img.shields.io/badge/FFmpeg-assembly-007808?logo=ffmpeg&logoColor=white)
 ![VRAM](https://img.shields.io/badge/VRAM-6_GB_friendly-8B5CF6)
 ![Privacy](https://img.shields.io/badge/cloud-none-EC4899)
-![Tests](https://img.shields.io/badge/tests-176_passing-22C55E)
+![Tests](https://img.shields.io/badge/tests-177_passing-22C55E)
 
+[🌐 Website](https://jeevansai-k.github.io/local-short-video/) ·
 [Quick start](#-quick-start) ·
 [How it works](#-how-a-reel-is-born) ·
 [Safety on 6 GB](#-built-for-a-6-gb-gpu) ·
@@ -204,7 +205,7 @@ your machine or network · no telemetry · no cloud calls · model files are rea
 python -m reelforge                        # server + worker
 ```
 ```bash
-python -m pytest                           # 177 tests
+python -m pytest                           # 178 tests
 ```
 ```bash
 cd frontend && npm install && npm run dev  # UI hot-reload (set RF_DEV=true)

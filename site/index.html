@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReelForge — local AI reel studio</title>
+<meta name="description" content="ReelForge turns one story idea into a finished 1080×1920 vertical reel — script, voice, AI keyframes, motion, captions and music — fully on your own computer, tuned for a 6 GB GPU.">
+<meta property="og:title" content="ReelForge — local AI reel studio">
+<meta property="og:description" content="One idea in. One finished vertical reel out. Zero cloud. Tuned for a 6 GB laptop GPU.">
+<meta property="og:image" content="assets/dashboard.png">
+<meta name="theme-color" content="#0b0b10">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237c3aed'/%3E%3Crect x='8' y='7' width='16' height='18' rx='2' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M8 12h16M8 20h16M12 7v18M20 7v18' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f7f7fb;--bg2:#ffffff;--card:#ffffff;--line:#e4e4ee;--text:#14141c;--muted:#5d5d70;--soft:#eeeef6;
+  --accent:#7c3aed;--accent2:#c026d3;--ok:#059669;--warn:#b45309;--code:#f1f0f8;
+  --shadow:0 1px 2px rgba(20,20,40,.06),0 8px 30px rgba(20,20,40,.06);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0b0b10;--bg2:#0f0f16;--card:#13131c;--line:#24243a;--text:#ececf4;--muted:#9a9ab0;--soft:#1a1a26;
+  --accent:#a78bfa;--accent2:#e879f9;--ok:#34d399;--warn:#fbbf24;--code:#161622;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 40px rgba(0,0,0,.35);
+}}
+:root[data-theme="dark"]{
+  --bg:#0b0b10;--bg2:#0f0f16;--card:#13131c;--line:#24243a;--text:#ececf4;--muted:#9a9ab0;--soft:#1a1a26;
+  --accent:#a78bfa;--accent2:#e879f9;--ok:#34d399;--warn:#fbbf24;--code:#161622;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 40px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code,pre,.mono{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+/* nav */
+nav{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:18px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;color:var(--text);letter-spacing:-.01em}
+.brand:hover{text-decoration:none}
+.logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#7c3aed,#c026d3);display:grid;place-items:center}
+.links{display:flex;gap:18px;margin-left:auto;font-size:14px}
+.links a{color:var(--muted)}
+.links a:hover{color:var(--text);text-decoration:none}
+.iconbtn{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;height:34px;min-width:34px;display:inline-grid;place-items:center;cursor:pointer;padding:0 8px}
+@media (max-width:820px){.links a.hide-sm{display:none}}
+@media (max-width:520px){.links{gap:12px}.links a.hide-xs{display:none}}
+/* hero */
+.hero{padding:80px 0 40px;text-align:center;position:relative;overflow:hidden}
+.hero:before{content:"";position:absolute;inset:-200px -20% auto;height:520px;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 22%,transparent),transparent);pointer-events:none}
+.pill{display:inline-flex;gap:8px;align-items:center;font-size:13px;color:var(--muted);border:1px solid var(--line);background:var(--card);padding:5px 12px;border-radius:999px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+h1{font-size:clamp(36px,6vw,64px);line-height:1.05;letter-spacing:-.035em;margin:22px auto 18px;max-width:880px;position:relative}
+.grad{background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:clamp(17px,2.2vw,20px);color:var(--muted);max-width:700px;margin:0 auto 30px;position:relative}
+.ctas{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;position:relative}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 20px;border-radius:10px;font-weight:600;font-size:15px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+.btn:hover{text-decoration:none;border-color:var(--accent)}
+.btn.primary{background:linear-gradient(135deg,#7c3aed,#c026d3);color:#fff;border:0;box-shadow:0 8px 24px rgba(124,58,237,.35)}
+.badges{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:26px;position:relative}
+.badge{font-size:12.5px;padding:4px 10px;border-radius:6px;background:var(--soft);color:var(--muted);border:1px solid var(--line)}
+/* shots */
+.shot{margin:46px auto 0;max-width:1080px;border-radius:14px;overflow:hidden;border:1px solid var(--line);box-shadow:var(--shadow);background:var(--card);position:relative}
+.shot img{display:block;width:100%;height:auto}
+.tabs{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:28px}
+.tab{border:1px solid var(--line);background:var(--card);color:var(--muted);padding:7px 14px;border-radius:999px;font:500 14px Inter,sans-serif;cursor:pointer}
+.tab[aria-selected="true"]{color:#fff;background:var(--accent);border-color:var(--accent)}
+.caption{color:var(--muted);font-size:14px;text-align:center;margin-top:12px;min-height:44px}
+/* sections */
+section{padding:72px 0;border-top:1px solid var(--line)}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+h2{font-size:clamp(28px,4vw,40px);letter-spacing:-.025em;line-height:1.15;margin:8px 0 12px}
+.sub{color:var(--muted);max-width:720px;margin:0 0 36px}
+.grid{display:grid;gap:16px}
+.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:repeat(2,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+@media (max-width:900px){.g3,.g4{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:600px){.g3,.g2,.g4{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;box-shadow:var(--shadow)}
+.card h3{margin:10px 0 6px;font-size:17px;letter-spacing:-.01em}
+.card p{margin:0;color:var(--muted);font-size:15px}
+.ico{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
+.ico svg{width:20px;height:20px}
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:40px}
+@media (max-width:700px){.stats{grid-template-columns:repeat(2,1fr)}}
+.stat{text-align:center;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.stat b{display:block;font-size:28px;letter-spacing:-.02em}
+.stat span{color:var(--muted);font-size:13.5px}
+/* pipeline */
+.pipe{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;counter-reset:s}
+@media (max-width:900px){.pipe{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:460px){.pipe{grid-template-columns:1fr}}
+.st{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:14px 16px;position:relative}
+.st:before{counter-increment:s;content:counter(s,decimal-leading-zero);font:500 12px "JetBrains Mono",monospace;color:var(--muted)}
+.st b{display:block;margin-top:2px}
+.st small{color:var(--muted);font-size:13px;display:block}
+.tag{display:inline-block;margin-top:8px;font-size:11.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.tag.heavy{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
+.tag.gate{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
+.tag.skip{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
+/* table */
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:620px}
+th,td{text-align:left;padding:12px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;background:var(--soft)}
+tr:last-child td{border-bottom:0}
+td code{font-size:13px;background:var(--code);padding:1px 6px;border-radius:5px}
+/* code */
+.term{background:#0d0d14;color:#e6e6f0;border-radius:12px;border:1px solid #24243a;overflow:hidden}
+.term .bar{display:flex;align-items:center;gap:6px;padding:10px 14px;border-bottom:1px solid #24243a;font-size:12.5px;color:#8b8ba3}
+.term .bar i{width:10px;height:10px;border-radius:50%;background:#3a3a50;display:inline-block}
+.term pre{margin:0;padding:16px 18px;overflow-x:auto;font-size:13.5px;line-height:1.7}
+.term .c{color:#7c7c98}
+.copy{margin-left:auto;background:transparent;border:1px solid #33334a;color:#c9c9dd;border-radius:6px;font:500 12px Inter,sans-serif;padding:3px 9px;cursor:pointer}
+.copy:hover{border-color:#a78bfa}
+.os{display:flex;gap:6px;margin-bottom:14px}
+/* arch */
+.arch{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:12px;align-items:stretch}
+.arch .card{text-align:center}
+.arrow{display:grid;place-items:center;color:var(--muted);font-size:22px}
+@media (max-width:820px){.arch{grid-template-columns:1fr}.arrow{transform:rotate(90deg)}}
+ul.clean{list-style:none;padding:0;margin:12px 0 0}
+ul.clean li{padding:4px 0 4px 22px;position:relative;color:var(--muted);font-size:14.5px}
+ul.clean li:before{content:"";position:absolute;left:4px;top:12px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.docs a.card{display:block;color:var(--text)}
+.docs a.card:hover{text-decoration:none;border-color:var(--accent)}
+footer{border-top:1px solid var(--line);padding:36px 0 60px;color:var(--muted);font-size:14px}
+footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
+.note{font-size:13.5px;color:var(--muted);margin-top:14px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+</style>
+</head>
+<body>
+<nav aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="ReelForge home">
+      <span class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/></svg></span>
+      ReelForge
+    </a>
+    <div class="links">
+      <a href="#features" class="hide-xs">Features</a>
+      <a href="#pipeline" class="hide-sm">Pipeline</a>
+      <a href="#models" class="hide-sm">Models</a>
+      <a href="#start">Quick start</a>
+      <a href="#docs" class="hide-xs">Docs</a>
+      <a href="https://github.com/jeevansai-k/local-short-video">GitHub</a>
+    </div>
+    <button class="iconbtn" id="theme" type="button" aria-label="Toggle light / dark theme"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></svg></button>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <span class="pill"><span class="dot" aria-hidden="true"></span> 100 % local · no cloud, no accounts, no telemetry</span>
+    <h1>One idea in.<br><span class="grad">One finished vertical reel out.</span></h1>
+    <p class="lead">ReelForge writes, narrates, illustrates, animates, captions and edits short-form videos on your own computer — tuned to run safely on a <b>6&nbsp;GB laptop GPU</b>.</p>
+    <div class="ctas">
+      <a class="btn primary" href="#start">Get started →</a>
+      <a class="btn" href="https://github.com/jeevansai-k/local-short-video"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17 4.6 18 4.9 18 4.9c.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg> View on GitHub</a>
+    </div>
+    <div class="badges" aria-label="Technology">
+      <span class="badge">Python 3.11–3.13</span><span class="badge">FastAPI</span><span class="badge">React 19 · Vite · Tailwind</span>
+      <span class="badge">FFmpeg</span><span class="badge">LM Studio · Ollama</span><span class="badge">ComfyUI</span><span class="badge">177 tests passing</span>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="Screenshots">
+      <button class="tab" role="tab" aria-selected="true" data-shot="dashboard">Dashboard</button>
+      <button class="tab" role="tab" aria-selected="false" data-shot="newstory">New story</button>
+      <button class="tab" role="tab" aria-selected="false" data-shot="studio">Script editor</button>
+      <button class="tab" role="tab" aria-selected="false" data-shot="pipeline">Pipeline</button>
+      <button class="tab" role="tab" aria-selected="false" data-shot="workflow">Workflow models</button>
+    </div>
+    <div class="shot"><img id="shot" src="assets/dashboard.png" width="1440" height="900" alt="ReelForge dashboard showing the active project, live GPU, memory and disk figures, loaded models per stage and the system check"></div>
+    <p class="caption" id="shotcap" aria-live="polite">Dashboard — live GPU / RAM / disk, what is loaded right now, which model runs each stage, and a self-healing system check.</p>
+
+    <div class="stats">
+      <div class="stat"><b>1080×1920</b><span>H.264 · AAC · 30 fps · +faststart</span></div>
+      <div class="stat"><b>12</b><span>resumable pipeline stages</span></div>
+      <div class="stat"><b>1</b><span>heavy model in VRAM at a time</span></div>
+      <div class="stat"><b>−14 LUFS</b><span>loudness, ready for Reels / Shorts / TikTok</span></div>
+    </div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <div class="eyebrow">What it does</div>
+    <h2>A whole reel studio that never leaves your machine</h2>
+    <p class="sub">Type a story idea — or paste the script you already wrote — and get an MP4 with voiceover, AI keyframes, camera motion, word-by-word captions, ducked music, a thumbnail and the post text.</p>
+    <div class="grid g3">
+      <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></div><h3>Script writer</h3><p>Your local LLM through LM Studio or Ollama — or a <b>.gguf</b> file directly. Hook-first, timed to your target length, with a consistent visual bible.</p></div>
+      <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg></div><h3>Voiceover</h3><p>Kokoro ONNX or Piper on the CPU (0 GB VRAM), one file per scene so a single line can be re-voiced.</p></div>
+      <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></div><h3>AI keyframes</h3><p>FLUX.1 schnell GGUF, SDXL-Lightning or SD 1.5 through ComfyUI, at a resolution that fits your VRAM.</p></div>
+      <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></div><h3>Motion</h3><p>Ken Burns pan &amp; zoom by FFmpeg for free, or Wan 2.2 TI2V 5B image-to-video for your hero scenes.</p></div>
+      <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg></div><h3>Captions</h3><p>Word-by-word karaoke captions (SRT / VTT / ASS), timed from the voice or aligned with faster-whisper — spelling always from your script.</p></div>
+      <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div><h3>Assembly &amp; export</h3><p>Music ducked under the voice, loudness-normalised, NVENC when VRAM allows; QC report, thumbnail, title, description and hashtags.</p></div>
+    </div>
+
+    <div class="grid g2" style="margin-top:16px">
+      <div class="card">
+        <h3>Paste your own script — skip the AI writer</h3>
+        <p>Scene markers, timestamps, paragraphs or plain prose are detected automatically. Your words are used exactly as written, <i>Script &amp; scene plan</i> and <i>Script approval</i> are marked <b>Skipped (User Script Provided)</b>, and production starts at the voiceover.</p>
+      </div>
+      <div class="card">
+        <h3>Finds your models by itself</h3>
+        <p>Reads LM Studio's downloads folder from its own settings and finds ComfyUI's <code>models/</code> folder. Models stored anywhere else are linked into ComfyUI — with their VAE and text encoders — when you save. Nothing is copied or moved.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="pipeline">
+  <div class="wrap">
+    <div class="eyebrow">How a reel is born</div>
+    <h2>Twelve resumable stages, one model at a time</h2>
+    <p class="sub">Every scene artifact is fingerprinted, so editing one narration line re-voices only that scene; changing one image prompt redraws only that keyframe. Pause, cancel, retry or resume from any stage.</p>
+    <div class="pipe">
+      <div class="st"><b>Story brief</b><small>idea, tone, length, voice, style</small></div>
+      <div class="st"><b>Script &amp; scene plan</b><small>LLM → validated JSON</small><span class="tag heavy">LLM</span> <span class="tag skip">skipped for your own script</span></div>
+      <div class="st"><b>Script approval</b><small>edit scenes, then approve</small><span class="tag gate">you</span> <span class="tag skip">skipped for your own script</span></div>
+      <div class="st"><b>Voiceover</b><small>one WAV per scene</small><span class="tag">CPU</span></div>
+      <div class="st"><b>Scene timing</b><small>durations + word timings</small></div>
+      <div class="st"><b>Keyframe images</b><small>one image per scene</small><span class="tag heavy">GPU</span></div>
+      <div class="st"><b>Motion clips</b><small>Ken Burns or AI motion</small><span class="tag heavy">optional GPU</span></div>
+      <div class="st"><b>Captions</b><small>SRT · VTT · karaoke ASS</small></div>
+      <div class="st"><b>Video assembly</b><small>segments → concat → final pass</small><span class="tag">FFmpeg</span></div>
+      <div class="st"><b>Quality check</b><small>resolution, codecs, loudness, black frames</small></div>
+      <div class="st"><b>Final review</b><small>watch, tweak, regenerate a scene</small><span class="tag gate">you</span></div>
+      <div class="st"><b>Export</b><small>MP4 · SRT · thumbnail · post text</small></div>
+    </div>
+  </div>
+</section>
+
+<section id="safety">
+  <div class="wrap">
+    <div class="eyebrow">Built for a 6 GB GPU</div>
+    <h2>Stability before quality</h2>
+    <p class="sub">Laptop GPUs crash when two big models fight for VRAM. ReelForge's runtime manager makes sure that never happens.</p>
+    <div class="grid g4">
+      <div class="card"><h3>Unload between stages</h3><p>Ollama <code>keep_alive 0</code>, ComfyUI <code>/free</code>, in-process models released — then it waits for VRAM to drop.</p></div>
+      <div class="card"><h3>Preflight</h3><p>Free VRAM and RAM are checked against each model's estimate: ok, offload to RAM, or blocked with advice.</p></div>
+      <div class="card"><h3>Out-of-memory ladder</h3><p>Lower resolution → fewer frames → smaller quant → <code>--lowvram</code> → CPU, retried automatically and logged.</p></div>
+      <div class="card"><h3>Self-healing</h3><p>A supervised worker restarts after a crash; interrupted jobs resume. System Doctor can start LM Studio, Ollama and ComfyUI for you.</p></div>
+    </div>
+    <div class="tablewrap" style="margin-top:24px">
+      <table>
+        <thead><tr><th>Profile</th><th>Keyframes</th><th>AI video</th><th>Other</th></tr></thead>
+        <tbody>
+          <tr><td><b>safe</b> (default)</td><td>576×1024, Lanczos upscale</td><td>off — Ken Burns</td><td>LLM ctx 4096 · TTS on CPU · script-timed captions</td></tr>
+          <tr><td><b>balanced</b></td><td>720×1280</td><td>chosen scenes (max 3), 480×832, 33 frames</td><td>whisper base int8 on CPU</td></tr>
+          <tr><td><b>quality</b> (8–12 GB)</td><td>864×1536</td><td>all scenes, 704×1280, 49 frames</td><td>warns on 6 GB</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="models">
+  <div class="wrap">
+    <div class="eyebrow">Plug in real models</div>
+    <h2>One model per stage — your choice</h2>
+    <p class="sub">In <b>Models → Workflow models</b> you bind one model to each stage from everything detected on your computer, with format, quantisation, size, VRAM estimate and a fit badge. Recommended for an RTX 3050 6 GB:</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Stage</th><th>Recommended</th><th>Runs through</th></tr></thead>
+        <tbody>
+          <tr><td>Script writer</td><td><code>qwen3:4b</code>, Qwen3 4B GGUF Q4_K_M, <code>llama3.2:3b</code></td><td>LM Studio · Ollama · a .gguf file</td></tr>
+          <tr><td>Voice</td><td><code>kokoro-v1.0.onnx</code> + <code>voices-v1.0.bin</code>, or a Piper voice</td><td>in-process, CPU</td></tr>
+          <tr><td>Keyframes</td><td>FLUX.1 schnell GGUF Q4_K_S (+ ae, CLIP-L, T5-XXL), SDXL-Lightning, SD 1.5</td><td>ComfyUI (+ ComfyUI-GGUF)</td></tr>
+          <tr><td>AI motion <small>(optional)</small></td><td>Wan 2.2 TI2V 5B GGUF Q4_K_M (+ wan2.2_vae, UMT5)</td><td>ComfyUI</td></tr>
+          <tr><td>Captions <small>(optional)</small></td><td>faster-whisper base / small</td><td>in-process, CPU int8</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Model downloads are off by default. When enabled, each one shows its source, license, size and checksum for your approval. Check each model's license before publishing monetised videos.</p>
+    <div class="shot" style="margin-top:28px"><img src="assets/workflow.png" width="1440" height="900" loading="lazy" alt="Workflow models page: add a model folder or file, find models automatically, and pick one model per stage"></div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <div class="eyebrow">Under the hood</div>
+    <h2>A browser UI, a local server, one supervised worker</h2>
+    <div class="arch" style="margin-top:28px">
+      <div class="card"><h3>Web studio</h3><p>React 19 single-page app, live progress over Server-Sent Events. Ships prebuilt — no Node.js needed.</p></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="card"><h3>FastAPI server</h3><p>Bound to <code>127.0.0.1</code>, host &amp; origin checks, SQLite (WAL) job queue, read-only model scanner.</p></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="card"><h3>Worker</h3><p>Runs one job at a time under a GPU lock: LLM → TTS → ComfyUI → FFmpeg, unloading in between.</p></div>
+    </div>
+    <div class="grid g2" style="margin-top:16px">
+      <div class="card"><h3>Private by design</h3><ul class="clean"><li>Loopback only; LAN access needs an explicit opt-in</li><li>Engine URLs must be local or private</li><li>No telemetry, Hugging Face offline mode in the worker</li><li>Model files are only ever read — never unpickled, moved or modified</li></ul></div>
+      <div class="card"><h3>One folder per series</h3><ul class="clean"><li><code>projects/&lt;series&gt;/</code> holds config, prompts, music, fonts</li><li>Each story keeps its brief, script, state, audio, images and logs</li><li>Finished reels land in <code>output/</code> with SRT, thumbnail and post text</li><li>Plain JSON — portable, diffable, easy to back up</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <div class="eyebrow">Quick start</div>
+    <h2>Running in a few minutes</h2>
+    <p class="sub">You need Python 3.11+ and FFmpeg. The first start creates a virtual environment, installs dependencies and opens <code>http://127.0.0.1:8000</code>.</p>
+    <div class="os" role="tablist" aria-label="Operating system">
+      <button class="tab" role="tab" aria-selected="true" data-os="linux">Linux / macOS</button>
+      <button class="tab" role="tab" aria-selected="false" data-os="win">Windows</button>
+    </div>
+    <div class="term" data-os-panel="linux">
+      <div class="bar"><i></i><i></i><i></i>&nbsp; bash<button class="copy" type="button">Copy</button></div>
+<pre><span class="c"># get the code</span>
+git clone https://github.com/jeevansai-k/local-short-video.git
+cd local-short-video
+
+<span class="c"># FFmpeg (Debian / Ubuntu / Pop!_OS)</span>
+sudo apt install -y ffmpeg
+
+<span class="c"># start the studio</span>
+./start.sh</pre>
+    </div>
+    <div class="term" data-os-panel="win" hidden>
+      <div class="bar"><i></i><i></i><i></i>&nbsp; PowerShell<button class="copy" type="button">Copy</button></div>
+<pre><span class="c"># Python 3.12 (tick "Add to PATH") and FFmpeg</span>
+winget install Python.Python.3.12
+winget install Gyan.FFmpeg
+
+git clone https://github.com/jeevansai-k/local-short-video.git
+cd local-short-video
+.\start.bat</pre>
+    </div>
+    <div class="grid g3" style="margin-top:16px">
+      <div class="card"><h3>1 · Find your models</h3><p>Models → Workflow models → <b>Find my models automatically</b>, or paste the path of a model file or folder.</p></div>
+      <div class="card"><h3>2 · Pick one per stage</h3><p>Choose the script, voice, keyframe, motion and caption models, then <b>Save workflow</b>.</p></div>
+      <div class="card"><h3>3 · Make a reel</h3><p><b>New story</b> → type an idea or paste your script → watch the pipeline → review → export.</p></div>
+    </div>
+    <p class="note">Want every optional engine at once? <code>./install_all.sh</code> (or <code>install_all.bat</code>) installs all libraries and checks FFmpeg, Ollama and your GPU — it never downloads models. Health check any time: <code>python scripts/doctor.py</code>.</p>
+  </div>
+</section>
+
+<section id="docs" class="docs">
+  <div class="wrap">
+    <div class="eyebrow">Documentation</div>
+    <h2>Everything is written down</h2>
+    <div class="grid g3" style="margin-top:24px">
+      <a class="card" href="https://github.com/jeevansai-k/local-short-video/blob/main/docs/GETTING_STARTED.md"><h3>Getting started →</h3><p>Step-by-step from a fresh computer to your first reel.</p></a>
+      <a class="card" href="https://github.com/jeevansai-k/local-short-video/blob/main/docs/MODELS.md"><h3>Models →</h3><p>What to download for 6 GB, where to put it, RTX 3050 settings.</p></a>
+      <a class="card" href="https://github.com/jeevansai-k/local-short-video/blob/main/docs/WORKFLOW_AND_ENCODING.md"><h3>Workflow &amp; encoding →</h3><p>Per-stage models, GGUF script models, full-script fast track, NVENC.</p></a>
+      <a class="card" href="https://github.com/jeevansai-k/local-short-video/blob/main/docs/ARCHITECTURE.md"><h3>Architecture →</h3><p>Server, worker, runtime manager, storage and the pipeline.</p></a>
+      <a class="card" href="https://github.com/jeevansai-k/local-short-video/blob/main/docs/API.md"><h3>API →</h3><p>Every REST endpoint and the SSE event streams.</p></a>
+      <a class="card" href="https://github.com/jeevansai-k/local-short-video/blob/main/docs/TROUBLESHOOTING.md"><h3>Troubleshooting →</h3><p>Ports in use, ComfyUI not reachable, out-of-memory, missing models.</p></a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>ReelForge — a fully local AI reel studio.</span>
+    <span><a href="https://github.com/jeevansai-k/local-short-video">Source on GitHub</a> · <a href="https://github.com/jeevansai-k/local-short-video/blob/main/docs/ROADMAP.md">Roadmap</a></span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  try { var saved = localStorage.getItem("rf-theme"); if (saved) root.setAttribute("data-theme", saved); } catch (e) {}
+  document.getElementById("theme").addEventListener("click", function () {
+    var dark = root.getAttribute("data-theme") ? root.getAttribute("data-theme") === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    var next = dark ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("rf-theme", next); } catch (e) {}
+  });
+
+  var caps = {
+    dashboard: ["Dashboard — live GPU / RAM / disk, what is loaded right now, which model runs each stage, and a self-healing system check.", "ReelForge dashboard with project overview, system resources and system check"],
+    newstory: ["New story — type an idea, a topic, or paste a finished script; voice, length, visual style, aspect ratio and quality profile per story.", "New story form with idea input, story type, voice, speaking rate and visual style"],
+    studio: ["Script editor — every scene's narration, image prompt, camera move and AI-motion toggle. A pasted script skips the AI writer and approval.", "Script and scene plan editor for the story The Night Guard"],
+    pipeline: ["Pipeline — twelve stages with live progress, per-scene status, live log, pause / cancel / retry.", "Pipeline view with scene grid and the twelve stages"],
+    workflow: ["Workflow models — find models automatically or add any file / folder, then bind one model to each stage.", "Workflow models page for choosing one model per stage"]
+  };
+  var img = document.getElementById("shot"), cap = document.getElementById("shotcap");
+  document.querySelectorAll("[data-shot]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll("[data-shot]").forEach(function (x) { x.setAttribute("aria-selected", String(x === b)); });
+      var k = b.getAttribute("data-shot");
+      img.src = "assets/" + k + ".png"; img.alt = caps[k][1]; cap.textContent = caps[k][0];
+    });
+  });
+  document.querySelectorAll("[data-os]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll("[data-os]").forEach(function (x) { x.setAttribute("aria-selected", String(x === b)); });
+      document.querySelectorAll("[data-os-panel]").forEach(function (p) { p.hidden = p.getAttribute("data-os-panel") !== b.getAttribute("data-os"); });
+    });
+  });
+  document.querySelectorAll(".copy").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var text = btn.closest(".term").querySelector("pre").innerText.split("\n").filter(function (l) { return l.trim() && l.trim()[0] !== "#"; }).join("\n");
+      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {
+        btn.textContent = "Copied"; setTimeout(function () { btn.textContent = "Copy"; }, 1500);
+      }, function () { btn.textContent = "Select & copy"; });
+    });
+  });
+})();
+</script>
+</body>
+</html>
